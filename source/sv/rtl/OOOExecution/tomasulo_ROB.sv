@@ -33,6 +33,12 @@ module tomasulo_ROB #
 
   logic [$clog2(ROB_SIZE)-1 : 0] first_p_s, last_p_s;
 
+  always_comb begin
+    if (($clog2(ROB_SIZE)'(last_p_s + 1) == first_p_s))
+        rob_full_s = 1'b1;
+      else
+        rob_full_s = 1'b0;
+  end
   // new entry from instruction fetch
   always_ff @(posedge clk_i or negedge rst_i)begin
 
@@ -42,30 +48,26 @@ module tomasulo_ROB #
       spec_rob_s <= '0;
       commit_rob_s <= '0;
       last_p_s <= '0;
-      rob_full_s <= 1'b0;
     end else begin
-      if (($clog2(ROB_SIZE)'(last_p_s + 1) == first_p_s))
-        rob_full_s <= 1'b1;
-      else
-        rob_full_s <= 1'b0;
-      if(!rob_full_s) begin
+      if(!rob_full_s) begin // If ROB is full, we cannot accept new instruction
         dest_rob_s[last_p_s] <= reg_dest_i;
         commit_rob_s[last_p_s] <= 1'b0;
         last_p_s <= last_p_s + 1 ;
-        for ( int i = 0; i< FUNC_UNIT_N ; i++)begin
-          if(ren_i[i])begin
-            value_rob_s[rdest_i[i]] <=rvalue_i[i];
-            commit_rob_s[rdest_i[i]] <= 1'b1;
-          end
-          if(commit_rob_s[($clog2(ROB_SIZE)'(first_p_s-1))]) begin
-            // Reset commit signal after 1 cc
-            commit_rob_s[($clog2(ROB_SIZE)'(first_p_s-1))] <= 1'b0;
-          end
+        rob_pos_o <= last_p_s;
+      end
+      for ( int i = 0; i< FUNC_UNIT_N ; i++)begin
+        if(ren_i[i])begin // If FU has completed an instruction, we can write the result in the ROB and set the flag to commit
+          value_rob_s[rdest_i[i]] <=rvalue_i[i];
+          commit_rob_s[rdest_i[i]] <= 1'b1;
+        end
+        if(commit_rob_s[($clog2(ROB_SIZE)'(first_p_s-1))]) begin // Clean the commit flag after 1 cc, to avoid committing the same instruction multiple times
+          // Reset commit signal after 1 cc
+          commit_rob_s[($clog2(ROB_SIZE)'(first_p_s-1))] <= 1'b0;
         end
       end
     end
   end
-  assign rob_pos_o = last_p_s;
+  //assign rob_pos_o = last_p_s;
 
   // Data valid to commit
   always_ff @(posedge clk_i or negedge rst_i)begin

@@ -40,39 +40,7 @@ module riscv_fu_memory #(
     illegal_instr_o = 1'b0;
     shifted_data_s = '0;
     if (enable_i) begin
-      case (instr_i[6:0])
-        7'b0000011: begin
-          addr_o = op_a_i + {{20{instr_i[31]}}, instr_i[31:20]};
-          shifted_data_s = MOCK_READ_DATA >> {addr_o[1:0], 3'b000};
-          valid_o = 1'b1;
-          width_o = instr_i[13:12];
-          sign_ext_o = !instr_i[14];
-          case (instr_i[14:12])
-            3'b000: result_o = {{24{shifted_data_s[7]}}, shifted_data_s[7:0]};
-            3'b001: result_o = {{16{shifted_data_s[15]}}, shifted_data_s[15:0]};
-            3'b010: result_o = shifted_data_s;
-            3'b100: result_o = {24'b0, shifted_data_s[7:0]};
-            3'b101: result_o = {16'b0, shifted_data_s[15:0]};
-            default: begin
-              valid_o = 1'b0;
-              illegal_instr_o = 1'b1;
-            end
-          endcase
-        end
-        7'b0100011: begin
-          addr_o = op_a_i + {{20{instr_i[31]}}, instr_i[31:25], instr_i[11:7]};
-          width_o = instr_i[13:12];
-          case (instr_i[14:12])
-            3'b000, 3'b001, 3'b010: begin
-              valid_o = 1'b1;
-              store_o = 1'b1;
-              wdata_o = op_b_i;
-            end
-            default: illegal_instr_o = 1'b1;
-          endcase
-        end
-        default: illegal_instr_o = 1'b1;
-      endcase
+      valid_o = 1'b1;
     end
   end
 endmodule

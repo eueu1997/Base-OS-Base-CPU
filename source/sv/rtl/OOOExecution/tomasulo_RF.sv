@@ -64,7 +64,7 @@ module tomasulo_RF #(
       end else begin
         if (!rat_en_s[rsource1_issue_i]) begin
           // If the source1 do not risk war and waw, get from RF
-          rsource1_value_o = (rsource1_issue_i == 5'd0) ? 32'h0000_0000 : rf_q[rsource1_issue_i];
+          rsource1_value_o <= (rsource1_issue_i == 5'd0) ? 32'h0000_0000 : rf_q[rsource1_issue_i];
           rsource1_en_o <= 1'b1;
         end else begin
           // Otherwise, get the ROB position
@@ -72,7 +72,7 @@ module tomasulo_RF #(
           rsource1_en_o <= 1'b0;
         end
         if (!rat_en_s[rsource2_issue_i]) begin
-          rsource2_value_o = (rsource2_issue_i == 5'd0) ? 32'h0000_0000 : rf_q[rsource2_issue_i];
+          rsource2_value_o <= (rsource2_issue_i == 5'd0) ? 32'h0000_0000 : rf_q[rsource2_issue_i];
           rsource2_en_o <= 1'b1;
         end else begin
           rsource2_rob_o <= rat_q[rsource2_issue_i];

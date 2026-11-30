@@ -62,10 +62,10 @@ module tomasulo_RS_top # (
     if (!rst_ni) begin
       slot_enable_s <= '0;
     end else begin
-      slot_enable_s = '0;
+      slot_enable_s <= '0;
       for (int slot_index = 0; slot_index < RS_SIZE; slot_index++) begin
         if (slot_ready_s[slot_index] && instr_load_i) begin
-          slot_enable_s[slot_index] = 1'b1;
+          slot_enable_s[slot_index] <= 1'b1;
           break;
         end
       end
