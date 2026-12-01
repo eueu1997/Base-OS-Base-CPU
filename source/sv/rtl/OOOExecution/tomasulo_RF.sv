@@ -26,8 +26,49 @@ module tomasulo_RF #(
   logic [31:0][31:0]                     rf_q ;
   integer i;
 
+  // Read operands combinationally from the instruction being issued. The RS
+  // samples these values, availability bits and the current ROB tag together.
+  always_comb begin
+    rsource1_value_o = '0;
+    rsource2_value_o = '0;
+    rsource1_rob_o = '0;
+    rsource2_rob_o = '0;
+    rsource1_en_o = 1'b0;
+    rsource2_en_o = 1'b0;
 
-  // Synchronous write port and reset initialization.
+    if (rst_ni) begin
+      if (rsource1_issue_i == 5'd0) begin
+        rsource1_en_o = 1'b1;
+      end else if (!rat_en_s[rsource1_issue_i]) begin
+        rsource1_value_o = rf_q[rsource1_issue_i];
+        rsource1_en_o = 1'b1;
+      end else if (we_commit_i &&
+                   (rdest_commit_i == rsource1_issue_i) &&
+                   (rat_q[rsource1_issue_i] == rob_inst_commit_i)) begin
+        rsource1_value_o = value_commit_i;
+        rsource1_en_o = 1'b1;
+      end else begin
+        rsource1_rob_o = 5'(rat_q[rsource1_issue_i]);
+      end
+
+      if (rsource2_issue_i == 5'd0) begin
+        rsource2_en_o = 1'b1;
+      end else if (!rat_en_s[rsource2_issue_i]) begin
+        rsource2_value_o = rf_q[rsource2_issue_i];
+        rsource2_en_o = 1'b1;
+      end else if (we_commit_i &&
+                   (rdest_commit_i == rsource2_issue_i) &&
+                   (rat_q[rsource2_issue_i] == rob_inst_commit_i)) begin
+        rsource2_value_o = value_commit_i;
+        rsource2_en_o = 1'b1;
+      end else begin
+        rsource2_rob_o = 5'(rat_q[rsource2_issue_i]);
+      end
+    end
+  end
+
+
+  // Synchronous register/RAT writes and reset initialization.
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       for (i = 0; i < 32; i = i + 1) begin
@@ -35,48 +76,16 @@ module tomasulo_RF #(
       end
       rat_q <= '{default: '0};
       rat_en_s <= '0;
-      rsource1_rob_o <= '0;
-      rsource2_rob_o <= '0;
-      rsource1_value_o <= '0;
-      rsource2_value_o <= '0;
-      rsource1_en_o <= 1'b0;
-      rsource2_en_o <= 1'b0;
     end else begin
-      // RAT filling
       rat_q[rdest_issue_i] <= rob_inst_issue_i;
       rat_en_s[rdest_issue_i] <= 1'b1;
-      rsource1_en_o <= 1'b0;
-      rsource2_en_o <= 1'b0;
-      rsource1_rob_o <= '0;
-      rsource2_rob_o <= '0;
-      rsource1_value_o <= '0;
-      rsource2_value_o <= '0;
       if (we_commit_i) begin
-        // If there is a commit from ROB, Write in RF value_commit at rdest_commit
         if (rdest_commit_i != 5'd0) begin
           rf_q[rdest_commit_i] <= value_commit_i;
-          // In case of a commit of a register, and if the #ROB of committing register destination is equal to the #ROB in the RAT,
-          // that means the last instruction writing that register has been committed, so the RAT is no more needed
-          if(rat_q[rdest_commit_i] == rob_inst_commit_i)
+          if (rat_q[rdest_commit_i] == rob_inst_commit_i)
             rat_en_s[rdest_commit_i] <= 1'b0;
-        end else
+        end else begin
           rf_q[rdest_commit_i] <= '0;
-      end else begin
-        if (!rat_en_s[rsource1_issue_i]) begin
-          // If the source1 do not risk war and waw, get from RF
-          rsource1_value_o <= (rsource1_issue_i == 5'd0) ? 32'h0000_0000 : rf_q[rsource1_issue_i];
-          rsource1_en_o <= 1'b1;
-        end else begin
-          // Otherwise, get the ROB position
-          rsource1_rob_o <= rat_q[rsource1_issue_i];
-          rsource1_en_o <= 1'b0;
-        end
-        if (!rat_en_s[rsource2_issue_i]) begin
-          rsource2_value_o <= (rsource2_issue_i == 5'd0) ? 32'h0000_0000 : rf_q[rsource2_issue_i];
-          rsource2_en_o <= 1'b1;
-        end else begin
-          rsource2_rob_o <= rat_q[rsource2_issue_i];
-          rsource2_en_o <= 1'b0;
         end
       end
     end

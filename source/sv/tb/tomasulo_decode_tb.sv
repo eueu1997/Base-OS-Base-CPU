@@ -42,10 +42,20 @@ module tomasulo_decode_tb;
   endtask
 
   task automatic check_consecutive_issue_routing;
-    instr = 32'h002081b3;
+    dut.rf_i.rf_q[1] = 32'h1111_1111;
+    dut.rf_i.rf_q[2] = 32'h2222_2222;
+    dut.rf_i.rf_q[4] = 32'h4444_4444;
+    dut.rf_i.rf_q[5] = 32'h5555_5555;
+
+    instr = 32'h005201b3;
     #1;
     clk = 1'b1;
     #1;
+    if ((dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.vj_s !== 32'h4444_4444) ||
+        (dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.vk_s !== 32'h5555_5555))
+      $fatal(1, "ADD captured operands from the wrong instruction");
+    if (dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.destination_s !== 3'd0)
+      $fatal(1, "First issued instruction did not capture ROB tag 0");
     clk = 1'b0;
     #1;
 
@@ -55,12 +65,17 @@ module tomasulo_decode_tb;
     #1;
     if (dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.instr_s === 32'h0020c1b3)
       $fatal(1, "XOR was incorrectly stored in RS 0");
-    if ((dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.busy_s !== 1'b1) ||
-        (dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.instr_s !== 32'h002081b3))
-      $fatal(1, "ADD was not retained in RS 0");
+    if ((dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.busy_s !== 1'b0) ||
+        (dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.instr_s !== 32'h005201b3))
+      $fatal(1, "ADD did not dispatch from RS 0 with its instruction intact");
     if ((dut.gen_rs[3].rs_i.gen_rs[0].u_tomasulo_RS.busy_s !== 1'b1) ||
         (dut.gen_rs[3].rs_i.gen_rs[0].u_tomasulo_RS.instr_s !== 32'h0020c1b3))
       $fatal(1, "XOR was not stored in RS 3");
+    if ((dut.gen_rs[3].rs_i.gen_rs[0].u_tomasulo_RS.vj_s !== 32'h1111_1111) ||
+        (dut.gen_rs[3].rs_i.gen_rs[0].u_tomasulo_RS.vk_s !== 32'h2222_2222))
+      $fatal(1, "XOR captured operands from the previous instruction");
+    if (dut.gen_rs[3].rs_i.gen_rs[0].u_tomasulo_RS.destination_s !== 3'd1)
+      $fatal(1, "Second issued instruction did not capture ROB tag 1");
     clk = 1'b0;
     #1;
   endtask

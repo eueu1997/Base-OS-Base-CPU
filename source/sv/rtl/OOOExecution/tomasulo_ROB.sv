@@ -33,6 +33,11 @@ module tomasulo_ROB #
 
   logic [$clog2(ROB_SIZE)-1 : 0] first_p_s, last_p_s;
 
+  // The tail identifies the ROB entry allocated by the instruction currently
+  // presented for issue. Keep it combinational so the RS captures this tag on
+  // the same edge that the ROB allocates the entry.
+  assign rob_pos_o = last_p_s;
+
   always_comb begin
     if (($clog2(ROB_SIZE)'(last_p_s + 1) == first_p_s))
         rob_full_s = 1'b1;
@@ -53,7 +58,6 @@ module tomasulo_ROB #
         dest_rob_s[last_p_s] <= reg_dest_i;
         commit_rob_s[last_p_s] <= 1'b0;
         last_p_s <= last_p_s + 1 ;
-        rob_pos_o <= last_p_s;
       end
       for ( int i = 0; i< FUNC_UNIT_N ; i++)begin
         if(ren_i[i])begin // If FU has completed an instruction, we can write the result in the ROB and set the flag to commit
@@ -67,8 +71,6 @@ module tomasulo_ROB #
       end
     end
   end
-  //assign rob_pos_o = last_p_s;
-
   // Data valid to commit
   always_ff @(posedge clk_i or negedge rst_i)begin
     if (!rst_i) begin
