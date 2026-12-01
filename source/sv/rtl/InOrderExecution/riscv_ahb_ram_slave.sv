@@ -20,7 +20,7 @@
 //   returned in cycle N+1. This module registers address/control/write data
 //   and drives riscv_ram_sparse's read/write port from those registered
 //   values one cycle later.
-// - Bus payload is line-wide (LINE_LENGHT bits, 256 by default). For writes,
+// - Bus payload is line-wide (LINE_LENGTH bits, 256 by default). For writes,
 //   only the 32-bit lane selected by the address is committed into RAM.
 //   This lets the D-cache keep internal 32-bit semantics while using a
 //   256-bit shared AHB payload.
@@ -31,7 +31,7 @@
 module riscv_ahb_ram_slave #(
   parameter int    BOOT_WORDS    = 1024,
   parameter int    LINE_WORDS  = 8,
-  parameter int    LINE_LENGHT = 2**LINE_WORDS
+  parameter int    LINE_LENGTH = 2**LINE_WORDS
 ) (
   input  logic        clk_i,
   input  logic        rst_ni,
@@ -40,9 +40,9 @@ module riscv_ahb_ram_slave #(
   input  logic [1:0]  htrans_i,
   input  logic        hwrite_i,
   input  logic [2:0]  hsize_i,
-  input  logic [LINE_LENGHT-1:0] hwdata_i,
+  input  logic [LINE_LENGTH-1:0] hwdata_i,
 
-  output logic [LINE_LENGHT-1:0] hrdata_o,
+  output logic [LINE_LENGTH-1:0] hrdata_o,
   output logic        hready_o,
   output logic        hresp_o
 );
@@ -55,7 +55,7 @@ module riscv_ahb_ram_slave #(
   logic        req_q;
   logic        write_q;
   logic [31:0] addr_q;
-  logic [LINE_LENGHT-1:0] wdata_q;
+  logic [LINE_LENGTH-1:0] wdata_q;
 
   // Address phase is active when HTRANS indicates NONSEQ/SEQ.
   logic address_phase_valid;
@@ -65,7 +65,7 @@ module riscv_ahb_ram_slave #(
   riscv_ram_sparse #(
     .BOOT_WORDS    (BOOT_WORDS),
     .LINE_WORDS    (LINE_WORDS),
-    .LINE_LENGHT   (LINE_LENGHT)
+    .LINE_LENGTH   (LINE_LENGTH)
   ) u_ram (
     .clk_i   (clk_i),
     .rst_ni  (rst_ni),

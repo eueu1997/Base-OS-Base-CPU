@@ -51,7 +51,7 @@ module riscv_dcache_ctrl #(
   parameter int NUM_WAYS = 4,
   parameter int TAG_SIZE = 27,
   parameter int LINE_WORDS  = 8,
-  parameter int LINE_LENGHT = 2**LINE_WORDS
+  parameter int LINE_LENGTH = 2**LINE_WORDS
 ) (
   input  logic        clk_i,
   input  logic        rst_ni,
@@ -73,8 +73,8 @@ module riscv_dcache_ctrl #(
   output logic [1:0]  ahb_htrans_o,
   output logic        ahb_hwrite_o,
   output logic [2:0]  ahb_hsize_o,
-  output logic [LINE_LENGHT-1:0] ahb_hwdata_o,
-  input  logic [LINE_LENGHT-1:0] ahb_hrdata_i,
+  output logic [LINE_LENGTH-1:0] ahb_hwdata_o,
+  input  logic [LINE_LENGTH-1:0] ahb_hrdata_i,
   input  logic        ahb_hready_i,
   input  logic        ahb_hresp_i
 );
@@ -156,7 +156,7 @@ module riscv_dcache_ctrl #(
   assign ahb_hsize_o  = HSIZE_LINE;
 
   function automatic logic [31:0] select_line_word(
-    input logic [LINE_LENGHT-1:0] line_data,
+    input logic [LINE_LENGTH-1:0] line_data,
     input logic [31:0]            addr
   );
     logic [31:0] result;
@@ -168,11 +168,11 @@ module riscv_dcache_ctrl #(
     end
   endfunction
 
-  function automatic logic [LINE_LENGHT-1:0] place_line_word(
+  function automatic logic [LINE_LENGTH-1:0] place_line_word(
     input logic [31:0] word_data,
     input logic [31:0] addr
   );
-    logic [LINE_LENGHT-1:0] result;
+    logic [LINE_LENGTH-1:0] result;
     int                     idx;
     begin
       result = '0;

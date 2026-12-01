@@ -24,7 +24,7 @@
 // -----------------------------------------------------------------------------
 module riscv_wb_stage #(
   parameter int LINE_WORDS  = 8,
-  parameter int LINE_LENGHT = 2**LINE_WORDS
+  parameter int LINE_LENGTH = 2**LINE_WORDS
 ) (
   input  logic        clk_i,
   input  logic        rst_ni,
@@ -57,8 +57,8 @@ module riscv_wb_stage #(
   output logic [1:0]  ahb_htrans_o,
   output logic        ahb_hwrite_o,
   output logic [2:0]  ahb_hsize_o,
-  output logic [LINE_LENGHT-1:0] ahb_hwdata_o,
-  input  logic [LINE_LENGHT-1:0] ahb_hrdata_i,
+  output logic [LINE_LENGTH-1:0] ahb_hwdata_o,
+  input  logic [LINE_LENGTH-1:0] ahb_hrdata_i,
   input  logic        ahb_hready_i,
   input  logic        ahb_hresp_i
 );
@@ -78,7 +78,7 @@ module riscv_wb_stage #(
   // register stage here).
   riscv_dcache_ctrl #(
     .LINE_WORDS  (LINE_WORDS),
-    .LINE_LENGHT (LINE_LENGHT)
+    .LINE_LENGTH (LINE_LENGTH)
   ) u_dcache_ctrl (
     .clk_i         (clk_i),
     .rst_ni        (rst_ni),

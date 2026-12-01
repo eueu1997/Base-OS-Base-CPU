@@ -1,6 +1,6 @@
 module riscv # (
     parameter int LINE_WORDS = 8,
-  parameter int LINE_LENGHT = 2**LINE_WORDS
+  parameter int LINE_LENGTH = 2**LINE_WORDS
 ) (
   input  logic        clk_i,
   input  logic        rst_ni,
@@ -12,7 +12,7 @@ module riscv # (
   output logic [1:0]  ahb_htrans_o,
   output logic        ahb_hwrite_o,
   output logic [2:0]  ahb_hsize_o,
-  input  logic [LINE_LENGHT-1:0] ahb_hrdata_i,
+  input  logic [LINE_LENGTH-1:0] ahb_hrdata_i,
   input  logic        ahb_hready_i,
   input  logic        ahb_hresp_i,
 
@@ -21,8 +21,8 @@ module riscv # (
   output logic [1:0]  dahb_htrans_o,
   output logic        dahb_hwrite_o,
   output logic [2:0]  dahb_hsize_o,
-  output logic [LINE_LENGHT-1:0] dahb_hwdata_o,
-  input  logic [LINE_LENGHT-1:0] dahb_hrdata_i,
+  output logic [LINE_LENGTH-1:0] dahb_hwdata_o,
+  input  logic [LINE_LENGTH-1:0] dahb_hrdata_i,
   input  logic        dahb_hready_i,
   input  logic        dahb_hresp_i
 );
@@ -78,7 +78,7 @@ module riscv # (
   // IF stage: compute instruction address and sequential next PC.
   riscv_if_stage #(
     .LINE_WORDS    (LINE_WORDS),
-    .LINE_LENGHT   (LINE_LENGHT)
+    .LINE_LENGTH   (LINE_LENGTH)
   ) u_if_stage (
     .clk_i               (clk_i),               // Core clock domain for IF/ID stage registers.
     .rst_ni              (rst_ni),               // Active-low reset for IF stage state.
@@ -166,7 +166,7 @@ module riscv # (
 
   riscv_wb_stage #(
     .LINE_WORDS  (LINE_WORDS),
-    .LINE_LENGHT (LINE_LENGHT)
+    .LINE_LENGTH (LINE_LENGTH)
   ) u_wb_stage (
     .clk_i      (clk_i),      // Core clock for WB output registers and DMEM writes.
     .rst_ni     (rst_ni),     // Active-low reset for WB output registers.

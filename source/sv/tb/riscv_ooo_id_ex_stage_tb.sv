@@ -72,27 +72,15 @@ module riscv_ooo_id_ex_stage_tb;
     .hold_i(1'b0),
     .pc_i(pc),
     .instr_i(instr),
-    .wb_valid_o(),
-    .wb_rd_o(),
-    .wb_data_o(),
-    .wb_we_o(),
     .pc_redirect_valid_o(),
     .pc_redirect_addr_o(),
     .illegal_instr_o(),
-    .wb_rf_we_i(1'b0),
-    .wb_rf_waddr_i(1'b0),
-    .wb_rf_wdata_i(1'b0),
-    .mem_req_o(),
-    .mem_addr_o(),
-    .mem_we_o(),
-    .mem_width_o(),
-    .mem_sign_ext_o(),
-    .mem_wdata_o(),
     .load_valid_o(),
     .load_rd_o()
   );
 
   always #(CLK_PERIOD / 2) clk = ~clk;
+
 /*
   always @(posedge clk) begin
     assert (u_dut.fu_result_valid === (rst_n ? u_dut.fu_enable : '0))
@@ -119,9 +107,23 @@ module riscv_ooo_id_ex_stage_tb;
     repeat (5) @(negedge clk);
     rst_n = 1'b1;
     valid = 1'b1;
+    instr = 32'h00400093; // addi x1, x0, 4
+    pc = 32'h00000ffc;
+    repeat (5) @(negedge clk);
     for (instruction_index = 0; instruction_index < INSTRUCTION_COUNT; instruction_index++) begin
       instr = instruction_stream[instruction_index];
       pc = 32'h00001000 + 32'(instruction_index * 4);
+      if (instruction_index == 2) begin
+        @(posedge clk);
+        #1;
+        if ((u_dut.fu_enable[7] !== 1'b1) ||
+            (u_dut.fu_instr[7] !== instruction_stream[2]) ||
+            (u_dut.model_illegal[7] !== 1'b0) ||
+            (u_dut.memory_addr !== 32'b0))
+          $fatal(1, "Third instruction should be an in-range LW, instr=%h addr=%h illegal=%b",
+                 u_dut.fu_instr[7], u_dut.memory_addr,
+                 u_dut.model_illegal[7]);
+      end
       @(negedge clk);
     end
     valid = 1'b0;

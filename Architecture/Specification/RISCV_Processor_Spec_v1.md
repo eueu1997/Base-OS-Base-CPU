@@ -397,7 +397,7 @@ Note: the previous sequence based on dedicated IMEM/DMEM is not sufficient to va
 - `memory_wrapper.sv`, `ram.sv`, `cdc_sync_2ff.sv`.
 
 ### 15.4 Parametrization and synthesis constraints
-- `LINE_LENGHT` is defined as `2**LINE_WORDS`; this relationship coincides with 256 bits only for the default `LINE_WORDS=8`, but the general correct width would be `LINE_WORDS*32`.
+- `LINE_LENGTH` is defined as `2**LINE_WORDS`; this relationship coincides with 256 bits only for the default `LINE_WORDS=8`, but the general correct width would be `LINE_WORDS*32`.
 - `ICACHE_LINE_WORDS` and `LINE_WORDS` are separate parameters and must be kept consistent manually.
 - `set_associative_cache` extracts index and tag with fixed slices for 8 sets and 32-bit blocks; the declared parametrization is not fully general.
 - `cache_set` uses an `assign #1ns` delay, unsuitable for a portable synthesizable datapath.

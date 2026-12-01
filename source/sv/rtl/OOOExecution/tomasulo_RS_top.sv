@@ -67,7 +67,7 @@ module tomasulo_RS_top # (
     end
   end
 
-  // Output arbitrer
+  // Output arbiter
   always_comb begin
     rs_enable_exe_s = '0;
     for (int slot_index = 0; slot_index < RS_SIZE; slot_index++) begin

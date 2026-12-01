@@ -66,7 +66,7 @@ module tomasulo_top_tb;
   tomasulo_top u_dut (
     .clk_i(clk),
     .rst_i(rst_n),
-    .intr_i(instr),
+    .instr_i(instr),
     .pc_i(pc),
     .source_value1_o(),
     .source_value2_o(),

@@ -11,7 +11,7 @@ module tomasulo_decode_tb;
   tomasulo_top dut (
     .clk_i(clk),
     .rst_i(rst_n),
-    .intr_i(instr),
+    .instr_i(instr),
     .pc_i('0),
     .instr_o(),
     .pc_o(),
@@ -164,6 +164,7 @@ module tomasulo_decode_tb;
 endmodule
 
 module tomasulo_fu_tb;
+  logic clk = 1'b0;
   logic rst_n = 1'b0;
   logic [7:0][31:0] dispatch_instr = '0;
   logic [7:0][31:0] dispatch_pc = '0;
@@ -172,21 +173,45 @@ module tomasulo_fu_tb;
   logic [7:0][2:0] dispatch_dest = '0;
   logic [7:0] dispatch_enable = '0;
   int check_count = 0;
+  logic redirect_valid;
+  logic [31:0] redirect_addr;
+  logic load_valid;
+  logic [4:0] load_rd;
+  logic if_valid;
+  logic [31:0] if_pc;
+  logic [31:0] if_instr;
 
   riscv_id_ex_stage dut (
-    .clk_i(1'b0),
+    .clk_i(clk),
     .rst_ni(rst_n),
     .valid_i(1'b1),
     .hold_i(1'b0),
     .pc_i(32'hdead0000),
     .instr_i(32'hffffffff),
-    .wb_rf_we_i(1'b0),
-    .wb_rf_waddr_i(1'b0),
-    .wb_rf_wdata_i(1'b0),
-    .wb_valid_o(), .wb_rd_o(), .wb_data_o(), .wb_we_o(),
-    .pc_redirect_valid_o(), .pc_redirect_addr_o(), .illegal_instr_o(),
-    .mem_req_o(), .mem_addr_o(), .mem_we_o(), .mem_width_o(),
-    .mem_sign_ext_o(), .mem_wdata_o(), .load_valid_o(), .load_rd_o()
+    .pc_redirect_valid_o(redirect_valid), .pc_redirect_addr_o(redirect_addr),
+    .illegal_instr_o(),
+    .load_valid_o(load_valid), .load_rd_o(load_rd)
+  );
+
+  always #5 clk = ~clk;
+
+  riscv_if_stage redirect_if (
+    .clk_i(clk),
+    .rst_ni(rst_n),
+    .pc_redirect_valid_i(redirect_valid),
+    .pc_redirect_addr_i(redirect_addr),
+    .stall_i(1'b0),
+    .flush_i(redirect_valid),
+    .if_valid_o(if_valid),
+    .if_pc_o(if_pc),
+    .if_instr_o(if_instr),
+    .ahb_haddr_o(),
+    .ahb_htrans_o(),
+    .ahb_hwrite_o(),
+    .ahb_hsize_o(),
+    .ahb_hrdata_i('0),
+    .ahb_hready_i(1'b0),
+    .ahb_hresp_i(1'b0)
   );
 
   task automatic check_alu(
@@ -208,6 +233,129 @@ module tomasulo_fu_tb;
              instruction, dut.u_tomasulo.result_value_i[slot], expected);
     if (dut.u_tomasulo.result_dest_i[slot] !== dispatch_dest[slot])
       $fatal(1, "FU tag mismatch for slot %0d", slot);
+    check_count++;
+  endtask
+
+  task automatic check_jump(
+    input logic [31:0] instruction,
+    input logic [31:0] pc,
+    input logic [31:0] source1,
+    input logic [31:0] expected_link,
+    input logic [31:0] expected_target
+  );
+    @(negedge clk);
+    dispatch_instr[6] = instruction;
+    dispatch_pc[6] = pc;
+    dispatch_source1[6] = source1;
+    dispatch_enable = 8'h40;
+    #1;
+    if ((dut.u_tomasulo.result_en_i[6] !== 1'b1) ||
+        (dut.u_tomasulo.result_value_i[6] !== expected_link) ||
+        (redirect_valid !== 1'b1) || (redirect_addr !== expected_target))
+      $fatal(1, "Jump instr=%h link=%h target=%h expected link=%h target=%h",
+             instruction, dut.u_tomasulo.result_value_i[6], redirect_addr,
+             expected_link, expected_target);
+    @(posedge clk);
+    #1;
+    if (redirect_if.pc_q !== expected_target)
+      $fatal(1, "IF did not redirect to %h", expected_target);
+    dispatch_enable = '0;
+    #1;
+    if (redirect_valid !== 1'b0)
+      $fatal(1, "Jump redirect remained asserted after dispatch was disabled");
+    check_count++;
+  endtask
+
+  task automatic check_branch(
+    input logic [31:0] instruction,
+    input logic [31:0] pc,
+    input logic [31:0] source1,
+    input logic [31:0] source2,
+    input logic expected_taken,
+    input logic [31:0] expected_target
+  );
+    logic [31:0] prior_pc;
+
+    @(negedge clk);
+    prior_pc = redirect_if.pc_q;
+    dispatch_instr[5] = instruction;
+    dispatch_pc[5] = pc;
+    dispatch_source1[5] = source1;
+    dispatch_source2[5] = source2;
+    dispatch_enable = 8'h20;
+    #1;
+    if ((dut.u_tomasulo.result_en_i[5] !== 1'b1) ||
+        (dut.u_tomasulo.result_value_i[5] !== {31'b0, expected_taken}) ||
+        (redirect_valid !== expected_taken) ||
+        (expected_taken && redirect_addr !== expected_target))
+      $fatal(1, "Branch instr=%h taken=%b target=%h expected taken=%b target=%h",
+             instruction, dut.u_tomasulo.result_value_i[5], redirect_addr,
+             expected_taken, expected_target);
+    @(posedge clk);
+    #1;
+    if (redirect_if.pc_q !== (expected_taken ? expected_target : prior_pc))
+      $fatal(1, "Branch redirect PC=%h expected=%h", redirect_if.pc_q,
+             expected_taken ? expected_target : prior_pc);
+    dispatch_enable = '0;
+    #1;
+    if (redirect_valid !== 1'b0)
+      $fatal(1, "Branch redirect remained asserted after dispatch was disabled");
+    check_count++;
+  endtask
+
+  task automatic check_memory(
+    input logic [31:0] instruction,
+    input logic [31:0] base,
+    input logic [31:0] store_data,
+    input logic [31:0] expected_data,
+    input logic [31:0] expected_address,
+    input logic [1:0] expected_width,
+    input logic expected_store
+  );
+    @(negedge clk);
+    dispatch_instr[7] = instruction;
+    dispatch_source1[7] = base;
+    dispatch_source2[7] = store_data;
+    dispatch_enable = 8'h80;
+    #1;
+    if ((dut.u_tomasulo.result_en_i[7] !== 1'b1) ||
+        (dut.memory_req !== 1'b1) ||
+        (dut.memory_addr !== expected_address) ||
+        (dut.memory_store !== expected_store) ||
+        (dut.memory_width !== expected_width))
+      $fatal(1, "Memory instr=%h req=%b addr=%h we=%b width=%b",
+             instruction, dut.memory_req, dut.memory_addr,
+             dut.memory_store, dut.memory_width);
+    if (expected_store) begin
+      if (dut.memory_wdata !== store_data || load_valid !== 1'b0)
+        $fatal(1, "Store payload/load-valid mismatch for instr=%h", instruction);
+      @(posedge clk);
+      #1;
+    end else begin
+      if ((dut.u_tomasulo.result_value_i[7] !== expected_data) ||
+          (load_valid !== 1'b1) || (load_rd !== instruction[11:7]) ||
+          (dut.memory_sign_ext !== ((instruction[14:12] == 3'b000) ||
+                                    (instruction[14:12] == 3'b001))))
+        $fatal(1, "Load instr=%h result=%h expected=%h",
+               instruction, dut.u_tomasulo.result_value_i[7], expected_data);
+    end
+    dispatch_enable = '0;
+    #1;
+    check_count++;
+  endtask
+
+  task automatic check_out_of_range_memory;
+    @(negedge clk);
+    dispatch_instr[7] = 32'h0000a183;
+    dispatch_source1[7] = 32'h0000_1000;
+    dispatch_source2[7] = '0;
+    dispatch_enable = 8'h80;
+    #1;
+    if ((dut.u_tomasulo.result_en_i[7] !== 1'b0) ||
+        (dut.memory_req !== 1'b0) || (dut.model_illegal[7] !== 1'b1))
+      $fatal(1, "Out-of-range load must report illegal without completing");
+    dispatch_enable = '0;
+    #1;
     check_count++;
   endtask
 
@@ -247,6 +395,39 @@ module tomasulo_fu_tb;
     check_alu(4, 32'hfff0a193, 32'd0, 32'h1234, 32'd0);
     check_alu(4, 32'hfff0b193, 32'd0, 32'h1234, 32'd1);
 
+    check_jump(32'h008001ef, 32'h00001000, '0, 32'h00001004, 32'h00001008);
+    check_jump(32'hffc081e7, 32'h00002000, 32'h00002003,
+               32'h00002004, 32'h00001ffe);
+    check_branch(32'h00408463, 32'h00003000, 32'd7, 32'd7, 1'b1,
+                 32'h00003008);
+    check_branch(32'h00408463, 32'h00003000, 32'd7, 32'd9, 1'b0,
+                 32'h00000000);
+
+    check_memory(32'h0020a023, 32'h00000020, 32'hdeadbeef, '0,
+                 32'h00000020, 2'b10, 1'b1);
+    check_memory(32'h0000a183, 32'h00000020, '0, 32'hdeadbeef,
+                 32'h00000020, 2'b10, 1'b0);
+    check_memory(32'h002080a3, 32'h00000020, 32'h000000aa, '0,
+                 32'h00000021, 2'b00, 1'b1);
+    check_memory(32'h0000a183, 32'h00000020, '0, 32'hdeadaaef,
+                 32'h00000020, 2'b10, 1'b0);
+    check_memory(32'h00108183, 32'h00000020, '0, 32'hffffffaa,
+                 32'h00000021, 2'b00, 1'b0);
+    check_memory(32'h0010c183, 32'h00000020, '0, 32'h000000aa,
+                 32'h00000021, 2'b00, 1'b0);
+    check_memory(32'h00209183, 32'h00000020, '0, 32'hffffdead,
+                 32'h00000022, 2'b01, 1'b0);
+    check_memory(32'h00209123, 32'h00000020, 32'h00001234, '0,
+                 32'h00000022, 2'b01, 1'b1);
+    check_memory(32'h0020d183, 32'h00000020, '0, 32'h00001234,
+                 32'h00000022, 2'b01, 1'b0);
+    check_memory(32'h0000a183, 32'h00000020, '0, 32'h1234aaef,
+                 32'h00000020, 2'b10, 1'b0);
+    check_out_of_range_memory();
+
+    dispatch_instr[5] = '0;
+    dispatch_instr[6] = '0;
+    dispatch_instr[7] = '0;
     dispatch_enable = '1;
     #1;
     if (dut.u_tomasulo.result_en_i !== 8'h1f)
@@ -255,9 +436,9 @@ module tomasulo_fu_tb;
       $fatal(1, "Simultaneous result tags mismatch");
     if (dut.u_tomasulo.result_value_i[7:5] !== '0)
       $fatal(1, "Placeholder results must be zero");
-    if ({dut.pc_redirect_valid_o, dut.mem_req_o, dut.mem_we_o,
+    if ({dut.pc_redirect_valid_o, dut.memory_req, dut.memory_store,
          dut.load_valid_o} !== '0)
-      $fatal(1, "Placeholder side effects must remain inactive");
+      $fatal(1, "Disabled jump and memory operations must remain inactive");
 
     rst_n = 1'b0;
     #1;
@@ -268,7 +449,8 @@ module tomasulo_fu_tb;
     #1;
     if (dut.u_tomasulo.result_en_i !== '0)
       $fatal(1, "Disabled FUs must not complete");
-    $display("PASS: %0d ALU checks plus concurrent/placeholder/reset checks", check_count);
+    $display("PASS: %0d ALU, jump, and memory checks plus concurrent/reset checks",
+             check_count);
     $finish;
   end
 endmodule

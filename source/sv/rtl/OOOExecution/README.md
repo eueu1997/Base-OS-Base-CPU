@@ -1,8 +1,9 @@
 # OOO ID/EX Waveform Model
 
-`riscv_ooo_id_ex_stage_tb` drives 50 distinct instructions, one per cycle,
-then allows 100 observation cycles. It generates a hierarchical VCD and has
-no scoreboard, assertions, output collection, or result analysis.
+`riscv_ooo_id_ex_stage_tb` initializes `x1` for the early negative-offset
+memory operations, drives 50 distinct instructions one per cycle, then allows
+100 observation cycles. It generates a hierarchical VCD and checks that the
+third instruction's negative-offset load resolves to an in-range address.
 The instruction order is fixed: branch/jump targets do not alter stimulus.
 
 ## FU Models
@@ -12,19 +13,25 @@ The instruction order is fixed: branch/jump targets do not alter stimulus.
   not an architectural register write.
 - JUMP: implements JAL/JALR target calculation, including clearing JALR bit 0,
   and returns PC+4 to the ROB.
-- MEMORY: every aligned word reads the parameter `MOCK_READ_DATA`, default
-  `32'h80ff7f01`. Loads select little-endian byte/halfword lanes and apply
-  sign/zero extension. Stores return zero with completion valid, but do not
-  change memory. Misalignment, access faults, and cross-word reads are not modeled.
-- All models are combinational, retain the dispatched ROB tag, and complete
-  only when enabled with a supported encoding. Their enables are reset-gated
-  in ID/EX. Their completion interfaces assume single-cycle FU consumption.
+- MEMORY: a zero-initialized, byte-addressable model with configurable
+  `MEMORY_BASE_ADDR` and `MEMORY_BYTES` (default: 4 KiB at address zero).
+  Loads and stores support byte, halfword, and word widths, little-endian
+  ordering, and signed/unsigned load extension. Unaligned and cross-word
+  accesses are supported when the full access is in range; out-of-range or
+  unsupported accesses report illegal and do not complete. Stores update the
+  model on the clock edge.
+- ALU, branch, jump, and load results are combinational and retain the
+  dispatched ROB tag; stores update memory on the clock edge. Enables are
+  reset-gated in ID/EX, and FU consumption assumes single-cycle completion.
 
 Inspect `u_dut.fu_*`, `u_dut.branch_taken`, `u_dut.branch_target`,
 `u_dut.jump_target`, `u_dut.mem_*`, and `u_dut.u_tomasulo` in the waveform.
-Redirect outputs remain inactive because the OOO implementation has no flush
-or speculative recovery. Memory outputs are transaction observations; model
-load data returns through the FU result bus, not the external WB inputs.
+Taken branches and JAL/JALR operations drive the PC redirect outputs, consumed
+by the IF stage. The OOO implementation still has no ROB-driven redirect
+ordering or speculative recovery for younger in-flight instructions. The memory model is
+local to the memory FU; loads return through the FU result bus, not the external
+WB inputs. Stores update memory at execution, so this model does not provide
+precise memory ordering or rollback.
 
 ## Existing Integration Limitations
 

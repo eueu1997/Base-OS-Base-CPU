@@ -27,7 +27,7 @@
 // -----------------------------------------------------------------------------
 module riscv_icache #(
   parameter int ICACHE_LINE_WORDS = 8,   // words per line (8 -> 256-bit line)
-  parameter int LINE_LENGHT = 2**ICACHE_LINE_WORDS // line width in bits
+  parameter int LINE_LENGTH = 2**ICACHE_LINE_WORDS // line width in bits
     // line width in bits (default 256)
 ) (
   input  logic        clk_i,

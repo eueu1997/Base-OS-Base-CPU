@@ -5,7 +5,7 @@ from cocotb.triggers import ClockCycles
 
 @cocotb.test()
 async def reset_and_clock_only(dut):
-    dut.intr_i.value = 0
+    dut.instr_i.value = 0
     dut.pc_i.value = 0
     dut.result_value_i.value = 0
     dut.result_dest_i.value = 0

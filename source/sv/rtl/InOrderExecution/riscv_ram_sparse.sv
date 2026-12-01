@@ -9,7 +9,7 @@
 // - Sparse associative storage backing riscv_ahb_ram_slave, isolated so the
 //   non-synthesizable memory array can be swapped for a synthesis black box
 //   while the AHB-Lite protocol logic in riscv_ahb_ram_slave stays intact.
-// - Storage is line-addressable (LINE_LENGHT bits per line); a write only
+// - Storage is line-addressable (LINE_LENGTH bits per line); a write only
 //   commits the 32-bit lane selected by addr_i within its line.
 // - Read is combinational on addr_i; uninitialized lines read as zero.
 // - Optional boot image preload initializes the first BOOT_WORDS words
@@ -18,7 +18,7 @@
 module riscv_ram_sparse #(
   parameter int    BOOT_WORDS    = 1024,
   parameter int    LINE_WORDS    = 8,
-  parameter int    LINE_LENGHT   = 2**LINE_WORDS
+  parameter int    LINE_LENGTH   = 2**LINE_WORDS
 ) (
   input  logic        clk_i,
   input  logic        rst_ni,
@@ -26,9 +26,9 @@ module riscv_ram_sparse #(
   input  logic [31:0] addr_i,
   input  logic         we_i,
   input  logic        req_i,
-  input  logic [LINE_LENGHT-1:0] wdata_i,
+  input  logic [LINE_LENGTH-1:0] wdata_i,
 
-  output logic [LINE_LENGHT-1:0] rdata_o
+  output logic [LINE_LENGTH-1:0] rdata_o
 );
 `ifndef SYNTHESIS
   localparam string BOOT_HEX_FILE = "";
@@ -37,8 +37,8 @@ module riscv_ram_sparse #(
 
   // Sparse line-addressable storage:
   // key   = addr[31:LINE_ADDR_LSB]
-  // value = one full line (LINE_LENGHT bits).
-  logic [LINE_LENGHT-1:0] ram_sparse [int unsigned];
+  // value = one full line (LINE_LENGTH bits).
+  logic [LINE_LENGTH-1:0] ram_sparse [int unsigned];
 
   // Optional preload image buffer (word-based input, then packed per line).
   logic [31:0] boot_word_image [0:BOOT_WORDS-1];
@@ -64,7 +64,7 @@ module riscv_ram_sparse #(
       wr_lane_idx  = addr_i[$clog2(LINE_WORDS)+1:2];
 
       if (!ram_sparse.exists(wr_line_addr)) begin
-        ram_sparse[wr_line_addr] = {LINE_LENGHT{1'b0}};
+        ram_sparse[wr_line_addr] = {LINE_LENGTH{1'b0}};
       end
 
       ram_sparse[wr_line_addr][(wr_lane_idx+1)*32-1 -: 32] = wdata_i[(wr_lane_idx+1)*32-1 -: 32];
@@ -72,7 +72,7 @@ module riscv_ram_sparse #(
       end else begin
         int unsigned rd_line_addr;
         rd_line_addr = addr_i[31:LINE_ADDR_LSB];
-        rdata_o = ram_sparse.exists(rd_line_addr) ? ram_sparse[rd_line_addr] : {LINE_LENGHT{1'b0}};
+        rdata_o = ram_sparse.exists(rd_line_addr) ? ram_sparse[rd_line_addr] : {LINE_LENGTH{1'b0}};
       end
     end else
       // No operation; maintain current read data.
@@ -97,7 +97,7 @@ module riscv_ram_sparse #(
         lane_idx = i % LINE_WORDS;
 
         if (!ram_sparse.exists(line_key)) begin
-          ram_sparse[line_key] = {LINE_LENGHT{1'b0}};
+          ram_sparse[line_key] = {LINE_LENGTH{1'b0}};
         end
 
         ram_sparse[line_key][(lane_idx+1)*32-1 -: 32] = boot_word_image[i];
@@ -106,7 +106,7 @@ module riscv_ram_sparse #(
       // Ensure every line that has at least one initialized word exists.
       for (j = 0; j < (BOOT_WORDS + LINE_WORDS - 1) / LINE_WORDS; j++) begin
         if (!ram_sparse.exists(j)) begin
-          ram_sparse[j] = {LINE_LENGHT{1'b0}};
+          ram_sparse[j] = {LINE_LENGTH{1'b0}};
         end
       end
     end

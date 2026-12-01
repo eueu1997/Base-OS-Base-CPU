@@ -23,7 +23,7 @@
 module riscv_top #(
   parameter int IMEM_WORDS = 1024,
   parameter int LINE_WORDS = 8,
-  parameter int LINE_LENGHT = 2**LINE_WORDS
+  parameter int LINE_LENGTH = 2**LINE_WORDS
 ) (
   input  logic        clk_i,
   input  logic        rst_ni,
@@ -38,7 +38,7 @@ module riscv_top #(
   logic [1:0]  i_htrans;
   logic        i_hwrite;
   logic [2:0]  i_hsize;
-  logic [LINE_LENGHT-1:0] i_hrdata;
+  logic [LINE_LENGTH-1:0] i_hrdata;
   logic        i_hready;
   logic        i_hresp;
 
@@ -47,8 +47,8 @@ module riscv_top #(
   logic [1:0]  d_htrans;
   logic        d_hwrite;
   logic [2:0]  d_hsize;
-  logic [LINE_LENGHT-1:0] d_hwdata;
-  logic [LINE_LENGHT-1:0] d_hrdata;
+  logic [LINE_LENGTH-1:0] d_hwdata;
+  logic [LINE_LENGTH-1:0] d_hrdata;
   logic        d_hready;
   logic        d_hresp;
 
@@ -57,8 +57,8 @@ module riscv_top #(
   logic [1:0]  s_htrans;
   logic        s_hwrite;
   logic [2:0]  s_hsize;
-  logic [LINE_LENGHT-1:0] s_hwdata;
-  logic [LINE_LENGHT-1:0] s_hrdata;
+  logic [LINE_LENGTH-1:0] s_hwdata;
+  logic [LINE_LENGTH-1:0] s_hrdata;
   logic        s_hready;
   logic        s_hresp;
 
@@ -92,7 +92,7 @@ module riscv_top #(
     s_htrans = HTRANS_IDLE;
     s_hwrite = 1'b0;
     s_hsize  = 3'b010;
-    s_hwdata = {LINE_LENGHT{1'b0}};
+    s_hwdata = {LINE_LENGTH{1'b0}};
 
     if (issue_d) begin
       s_haddr  = d_haddr;
@@ -105,16 +105,16 @@ module riscv_top #(
       s_htrans = i_htrans;
       s_hwrite = i_hwrite;
       s_hsize  = i_hsize;
-      s_hwdata = {LINE_LENGHT{1'b0}};
+      s_hwdata = {LINE_LENGTH{1'b0}};
     end
   end
 
   // Response routing + busy/back-pressure behavior.
   always_comb begin
-    i_hrdata = {LINE_LENGHT{1'b0}};
+    i_hrdata = {LINE_LENGTH{1'b0}};
     i_hresp  = 1'b0;
     i_hready = 1'b1;
-    d_hrdata = {LINE_LENGHT{1'b0}};
+    d_hrdata = {LINE_LENGTH{1'b0}};
     d_hresp  = 1'b0;
     d_hready = 1'b1;
 
@@ -168,7 +168,7 @@ module riscv_top #(
   // Core instance.
   riscv #(
     .LINE_WORDS    (LINE_WORDS),
-    .LINE_LENGHT   (LINE_LENGHT)
+    .LINE_LENGTH   (LINE_LENGTH)
   )u_riscv
   (
     .clk_i          (clk_i),
@@ -195,7 +195,7 @@ module riscv_top #(
   riscv_ahb_ram_slave #(
     .BOOT_WORDS    (IMEM_WORDS),
     .LINE_WORDS    (LINE_WORDS),
-    .LINE_LENGHT   (LINE_LENGHT)
+    .LINE_LENGTH   (LINE_LENGTH)
   ) u_ahb_ram_slave (
     .clk_i    (clk_i),
     .rst_ni   (rst_ni),

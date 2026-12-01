@@ -21,7 +21,7 @@
 // -----------------------------------------------------------------------------
 module riscv_if_stage #(
     parameter int LINE_WORDS = 8,
-    parameter int LINE_LENGHT = 2**LINE_WORDS
+    parameter int LINE_LENGTH = 2**LINE_WORDS
   ) (
   input  logic        clk_i,
   input  logic        rst_ni,
@@ -38,7 +38,7 @@ module riscv_if_stage #(
   output logic [1:0]  ahb_htrans_o,
   output logic        ahb_hwrite_o,
   output logic [2:0]  ahb_hsize_o,
-  input  logic [LINE_LENGHT-1:0] ahb_hrdata_i,
+  input  logic [LINE_LENGTH-1:0] ahb_hrdata_i,
   input  logic        ahb_hready_i,
   input  logic        ahb_hresp_i
 );
@@ -56,7 +56,7 @@ module riscv_if_stage #(
   // master port passed through to the top of this stage.
   riscv_icache #(
     .ICACHE_LINE_WORDS   (LINE_WORDS),
-    .LINE_LENGHT(LINE_LENGHT)
+    .LINE_LENGTH(LINE_LENGTH)
   ) u_icache (
     .clk_i        (clk_i),
     .rst_ni       (rst_ni),

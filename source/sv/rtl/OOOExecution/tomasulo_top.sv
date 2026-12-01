@@ -15,7 +15,7 @@ module tomasulo_top # (
 (
   input logic clk_i,
   input logic rst_i,
-  input logic [31:0] intr_i,
+  input logic [31:0] instr_i,
   input logic [31:0] pc_i,
   // Output to functional units
   output logic [FUNC_UNIT_N - 1:0] [31:0] source_value1_o,
@@ -39,7 +39,7 @@ module tomasulo_top # (
   logic [$clog2(ROB_SIZE)-1 : 0]  rob_pos_issued_inst_s;
   logic [4:0]                     rdest_commit_s;
   logic [31:0]                    rvalue_commit_s;
-  logic [$clog2(ROB_SIZE)-1 : 0]  robpos_commit_s;
+  logic [$clog2(ROB_SIZE)-1 : 0]  rob_pos_commit_s;
   logic                           ren_commit_s;
   logic [31:0]                    rsource1_value_s;
   logic [31:0]                    rsource2_value_s;
@@ -70,21 +70,21 @@ module tomasulo_top # (
   assign commit_rd_o = rdest_commit_s;
   assign commit_value_o = rvalue_commit_s;
 
-  // Signal decodification
-  assign rd_s = intr_i[11:7];
-  assign rs1_s = intr_i[19:15];
-  assign rs2_s = intr_i[24:20];
+  // Instruction decoding
+  assign rd_s = instr_i[11:7];
+  assign rs1_s = instr_i[19:15];
+  assign rs2_s = instr_i[24:20];
 
-  assign opcode   = intr_i[6:0];
-  assign funct3   = intr_i[14:12];
-  assign funct7   = intr_i[31:25];
+  assign opcode   = instr_i[6:0];
+  assign funct3   = instr_i[14:12];
+  assign funct7   = instr_i[31:25];
   // Immediate values
-  assign imm_i    = {{20{intr_i[31]}}, intr_i[31:20]};
-  assign imm_b    = {{20{intr_i[31]}}, intr_i[7], intr_i[30:25], intr_i[11:8], 1'b0};
-  assign imm_j    = {{11{intr_i[31]}}, intr_i[31], intr_i[19:12], intr_i[20], intr_i[30:21], 1'b0};
-  assign imm_u    = {intr_i[31:12], 12'h000};
+  assign imm_i    = {{20{instr_i[31]}}, instr_i[31:20]};
+  assign imm_b    = {{20{instr_i[31]}}, instr_i[7], instr_i[30:25], instr_i[11:8], 1'b0};
+  assign imm_j    = {{11{instr_i[31]}}, instr_i[31], instr_i[19:12], instr_i[20], instr_i[30:21], 1'b0};
+  assign imm_u    = {instr_i[31:12], 12'h000};
    // S-type immediate: split between bits [31:25] and [11:7] for store instructions.
-  assign imm_s  = {{20{intr_i[31]}}, intr_i[31:25], intr_i[11:7]};
+  assign imm_s  = {{20{instr_i[31]}}, instr_i[31:25], instr_i[11:7]};
 
 
   tomasulo_ROB #
@@ -100,7 +100,7 @@ module tomasulo_top # (
     .rob_pos_o(rob_pos_issued_inst_s),
     .rdest_commit_o(rdest_commit_s),
     .rvalue_commit_o(rvalue_commit_s),
-    .robpos_commit_o(robpos_commit_s),
+    .rob_pos_commit_o(rob_pos_commit_s),
     .ren_commit_o(ren_commit_s),
     .rdest_i(result_dest_i),
     .rvalue_i(result_value_i),
@@ -122,7 +122,7 @@ module tomasulo_top # (
   .rob_inst_issue_i(rob_pos_issued_inst_s),
   .rdest_commit_i(rdest_commit_s),
   .value_commit_i(rvalue_commit_s),
-  .rob_inst_commit_i(robpos_commit_s),
+  .rob_inst_commit_i(rob_pos_commit_s),
   .we_commit_i(ren_commit_s),
   .rsource1_value_o(rsource1_value_s),
   .rsource2_value_o(rsource2_value_s),
@@ -152,7 +152,7 @@ generate
     .rob_value2_s(rsource2_rob_s),
     .instr_load_i(instr_load_s[rs_index]),
     .rob_dest_i(rob_pos_issued_inst_s),
-    .instr_i(intr_i),
+    .instr_i(instr_i),
     .pc_i(pc_i),
     .instr_o(instr_o[rs_index]),
     .pc_o(pc_o[rs_index]),

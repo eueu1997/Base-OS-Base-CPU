@@ -12,9 +12,9 @@ module tomasulo_ROB #
     // Data to commit from ROB to RF
     output logic [4:0]                    rdest_commit_o,
     output logic [31:0]                   rvalue_commit_o,
-    output logic [$clog2(ROB_SIZE)-1 : 0] robpos_commit_o,
+    output logic [$clog2(ROB_SIZE)-1 : 0] rob_pos_commit_o,
     output logic                          ren_commit_o,
-    // Touples {ROB destination,value} from all the FU
+    // Tuples {ROB destination,value} from all the FU
     input logic  [FUNC_UNIT_N -1 : 0][$clog2(ROB_SIZE) -1 : 0]           rdest_i,
     input logic  [FUNC_UNIT_N -1 : 0][31:0]                              rvalue_i,
     input logic  [FUNC_UNIT_N -1 : 0]                                    ren_i
@@ -78,12 +78,12 @@ module tomasulo_ROB #
       rdest_commit_o <= '0;
       rvalue_commit_o <= '0;
       ren_commit_o <= 1'b0;
-      robpos_commit_o <= '0;
+      rob_pos_commit_o <= '0;
     end else begin
       if(commit_rob_s[first_p_s]) begin
         rdest_commit_o <= dest_rob_s[first_p_s];
         rvalue_commit_o <= value_rob_s[first_p_s];
-        robpos_commit_o <= first_p_s;
+        rob_pos_commit_o <= first_p_s;
         ren_commit_o <= 1'b1;
         first_p_s <= first_p_s + 1'b1;
       end else

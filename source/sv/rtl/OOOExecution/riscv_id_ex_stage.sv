@@ -8,7 +8,8 @@
 // Functionality
 // - Connects Tomasulo dispatch/result buses to eight functional-unit slots.
 // - Slots 0..4 implement ADD, SUB, SHIFT, BITWISE and COMPARE respectively.
-// - Slots 5..7 are combinational BRANCH, JUMP and stateless MEMORY models.
+// - Slots 5..7 are combinational BRANCH/JUMP units and a byte-addressable
+//   behavioral memory model.
 // - ALU control uses the instruction and PC dispatched with each RS operand pair.
 // - Existing Tomasulo issue/retirement limitations are not repaired here.
 //
@@ -92,15 +93,19 @@
 //
 // Integration Notes
 // - FUs receive RS dispatch enables and return combinational completion flags.
-// - WB outputs observe the ROB commit bus; Tomasulo writes its internal RF.
-// - All FUs complete combinationally; memory outputs expose model transactions.
-// - Branch taken/target and jump target are internal waveform signals only.
-// - Redirect outputs remain inactive: this model has no speculative recovery.
-// - Loads return synthetic data; stores never modify RAM. No memory faults modeled.
-// - valid_i/hold_i and wb_rf_* inputs are reserved, not connected to Tomasulo.
+// - ALU/branch/jump/load results complete combinationally; stores update the
+//   behavioral memory on the clock edge.
+// - Taken branches and jumps drive the IF redirect interface. This model has
+//   no speculative recovery for younger instructions already in flight.
+// - Loads and stores use the bounded behavioral memory model configured by
+//   MEMORY_BASE_ADDR/MEMORY_BYTES; out-of-range operations report illegal.
+// - valid_i/hold_i are reserved and not connected to Tomasulo.
 // - Tomasulo still lacks issue-valid/backpressure and flush support.
 // -----------------------------------------------------------------------------
-module riscv_id_ex_stage (
+module riscv_id_ex_stage #(
+  parameter int MEMORY_BYTES = 4096,
+  parameter logic [31:0] MEMORY_BASE_ADDR = 32'h0000_0000
+) (
   input  logic        clk_i,
   input  logic        rst_ni,
   input  logic        valid_i,
@@ -108,26 +113,9 @@ module riscv_id_ex_stage (
   input  logic [31:0] pc_i,
   input  logic [31:0] instr_i,
 
-  output logic        wb_valid_o,
-  output logic [4:0]  wb_rd_o,
-  output logic [31:0] wb_data_o,
-  output logic        wb_we_o,
   output logic        pc_redirect_valid_o,
   output logic [31:0] pc_redirect_addr_o,
   output logic        illegal_instr_o,
-  // WB signals from memory, LOAD instruction
-  input  logic        wb_rf_we_i ,
-  input  logic        wb_rf_waddr_i ,
-  input  logic        wb_rf_wdata_i ,
-  // Memory access signals for load/store
-  output logic        mem_req_o,           // Memory request valid
-  output logic [31:0] mem_addr_o,          // Memory address (rs1 + imm)
-  output logic        mem_we_o,            // Write enable (1 for store, 0 for load)
-  output logic [1:0]  mem_width_o,         // Width: 00=byte, 01=halfword, 10=word
-  output logic        mem_sign_ext_o,      // Sign-extend load data (1 for signed, 0 for unsigned)
-  output logic [31:0] mem_wdata_o,         // Data to write (for store)
-
-  // Load result writeback interface (separate from ALU writeback)
   output logic        load_valid_o,        // Load operation valid (data pending from memory)
   output logic [4:0]  load_rd_o            // Destination register for load data
 );
@@ -162,6 +150,12 @@ module riscv_id_ex_stage (
   logic branch_taken;
   logic [31:0] branch_target;
   logic [31:0] jump_target;
+  logic memory_req;
+  logic [31:0] memory_addr;
+  logic memory_store;
+  logic [1:0] memory_width;
+  logic memory_sign_ext;
+  logic [31:0] memory_wdata;
 
   tomasulo_top #(
     .FUNC_UNIT_N(FUNC_UNIT_N),
@@ -169,18 +163,14 @@ module riscv_id_ex_stage (
   ) u_tomasulo (
     .clk_i(clk_i),
     .rst_i(rst_ni),
-    .intr_i(instr_i),
+    .instr_i(instr_i),
     .pc_i(pc_i),
     .source_value1_o(fu_source1),
     .source_value2_o(fu_source2),
     .destination_o(fu_dest),
     .fu_en_o(fu_enable),
-    .rs_accept_o(),
     .instr_o(fu_instr),
     .pc_o(fu_pc),
-    .commit_valid_o(wb_valid_o),
-    .commit_rd_o(wb_rd_o),
-    .commit_value_o(wb_data_o),
     .illegal_instr_o(decode_illegal),
     .result_value_i(fu_result),
     .result_dest_i(fu_result_dest),
@@ -299,7 +289,12 @@ module riscv_id_ex_stage (
     .illegal_instr_o(model_illegal[FU_JUMP])
   );
 
-  riscv_fu_memory #(.ROB_TAG_WIDTH(ROB_TAG_WIDTH)) u_fu_memory (
+  riscv_fu_memory #(
+    .ROB_TAG_WIDTH(ROB_TAG_WIDTH),
+    .MEMORY_BYTES(MEMORY_BYTES),
+    .MEMORY_BASE_ADDR(MEMORY_BASE_ADDR)
+  ) u_fu_memory (
+    .clk_i(clk_i),
     .enable_i(rst_ni && fu_enable[FU_MEMORY]),
     .instr_i(fu_instr[FU_MEMORY]),
     .pc_i(fu_pc[FU_MEMORY]),
@@ -309,20 +304,22 @@ module riscv_id_ex_stage (
     .result_o(fu_result[FU_MEMORY]),
     .dest_o(fu_result_dest[FU_MEMORY]),
     .valid_o(fu_result_valid[FU_MEMORY]),
-    .addr_o(mem_addr_o),
-    .store_o(mem_we_o),
-    .width_o(mem_width_o),
-    .sign_ext_o(mem_sign_ext_o),
-    .wdata_o(mem_wdata_o),
+    .addr_o(memory_addr),
+    .store_o(memory_store),
+    .width_o(memory_width),
+    .sign_ext_o(memory_sign_ext),
+    .wdata_o(memory_wdata),
     .illegal_instr_o(model_illegal[FU_MEMORY])
   );
 
   assign illegal_instr_o = decode_illegal || (|model_illegal);
-  assign wb_we_o = wb_valid_o && (wb_rd_o != 5'd0);
-  assign pc_redirect_valid_o = 1'b0;
-  assign pc_redirect_addr_o = '0;
-  assign mem_req_o = fu_result_valid[FU_MEMORY];
-  assign load_valid_o = mem_req_o && !mem_we_o;
+  assign pc_redirect_valid_o = rst_ni &&
+                               (branch_taken || fu_result_valid[FU_JUMP]);
+  assign pc_redirect_addr_o = !rst_ni ? '0 :
+                               branch_taken ? branch_target :
+                               fu_result_valid[FU_JUMP] ? jump_target : '0;
+  assign memory_req = fu_result_valid[FU_MEMORY];
+  assign load_valid_o = memory_req && !memory_store;
   assign load_rd_o = load_valid_o ? fu_instr[FU_MEMORY][11:7] : 5'b0;
 
 endmodule
