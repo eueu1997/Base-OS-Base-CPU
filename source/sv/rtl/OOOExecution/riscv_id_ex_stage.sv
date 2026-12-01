@@ -66,14 +66,14 @@
 // - BGEU  | if (rs1 >= rs2) unsigned branch         | 1100011 | 111 | n/a     | implemented
 //
 // Load/store
-// - LB    | load byte, sign-extend                  | 0000011 | 000 | n/a     | planned
-// - LH    | load halfword, sign-extend              | 0000011 | 001 | n/a     | planned
-// - LW    | load word                               | 0000011 | 010 | n/a     | planned
-// - LBU   | load byte, zero-extend                  | 0000011 | 100 | n/a     | planned
-// - LHU   | load halfword, zero-extend              | 0000011 | 101 | n/a     | planned
-// - SB    | store byte                              | 0100011 | 000 | n/a     | planned
-// - SH    | store halfword                          | 0100011 | 001 | n/a     | planned
-// - SW    | store word                              | 0100011 | 010 | n/a     | planned
+// - LB    | load byte, sign-extend                  | 0000011 | 000 | n/a     | implemented
+// - LH    | load halfword, sign-extend              | 0000011 | 001 | n/a     | implemented
+// - LW    | load word                               | 0000011 | 010 | n/a     | implemented
+// - LBU   | load byte, zero-extend                  | 0000011 | 100 | n/a     | implemented
+// - LHU   | load halfword, zero-extend              | 0000011 | 101 | n/a     | implemented
+// - SB    | store byte                              | 0100011 | 000 | n/a     | implemented
+// - SH    | store halfword                          | 0100011 | 001 | n/a     | implemented
+// - SW    | store word                              | 0100011 | 010 | n/a     | implemented
 //
 // System/CSR/fence
 // - ECALL | environment call trap                   | 1110011 | 000 | 000000000000 | planned

@@ -1,14 +1,16 @@
 `timescale 1ns/1ps
 
 module tomasulo_decode_tb;
+  logic clk = 1'b0;
+  logic rst_n = 1'b0;
   logic [31:0] instr;
   logic illegal_instr;
   wire [7:0] rs_load;
   int check_count = 0;
 
   tomasulo_top dut (
-    .clk_i(1'b0),
-    .rst_i(1'b1),
+    .clk_i(clk),
+    .rst_i(rst_n),
     .intr_i(instr),
     .pc_i('0),
     .instr_o(),
@@ -37,6 +39,30 @@ module tomasulo_decode_tb;
       $fatal(1, "instr=%h RS loads=%h expected=%h illegal=%b",
              instruction, rs_load, expected, illegal_instr);
     check_count++;
+  endtask
+
+  task automatic check_consecutive_issue_routing;
+    instr = 32'h002081b3;
+    #1;
+    clk = 1'b1;
+    #1;
+    clk = 1'b0;
+    #1;
+
+    instr = 32'h0020c1b3;
+    #1;
+    clk = 1'b1;
+    #1;
+    if (dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.instr_s === 32'h0020c1b3)
+      $fatal(1, "XOR was incorrectly stored in RS 0");
+    if ((dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.busy_s !== 1'b1) ||
+        (dut.gen_rs[0].rs_i.gen_rs[0].u_tomasulo_RS.instr_s !== 32'h002081b3))
+      $fatal(1, "ADD was not retained in RS 0");
+    if ((dut.gen_rs[3].rs_i.gen_rs[0].u_tomasulo_RS.busy_s !== 1'b1) ||
+        (dut.gen_rs[3].rs_i.gen_rs[0].u_tomasulo_RS.instr_s !== 32'h0020c1b3))
+      $fatal(1, "XOR was not stored in RS 3");
+    clk = 1'b0;
+    #1;
   endtask
 
   initial begin
@@ -110,6 +136,12 @@ module tomasulo_decode_tb;
     check(32'h00000000, 8'h00);
     check(32'hxxxxxxxx, 8'h00);
     check(32'h002081b3, 8'h01);
+
+    instr = '0;
+    #1;
+    rst_n = 1'b1;
+    #1;
+    check_consecutive_issue_routing();
 
     $display("PASS: %0d Tomasulo dispatch checks", check_count);
     $finish;

@@ -50,8 +50,9 @@ surrounding issue and retirement path still has limitations:
 `tomasulo_top`. Positive sizes including 1 and non-powers-of-two are supported.
 
 - Allocation occurs on a rising edge when `instr_load_i && issue_ready_o`.
-  The lowest-index free entry is used. A full station with no dispatch does
-  not overwrite an existing entry.
+  The lowest-index free entry is selected combinationally, keeping the
+  instruction and PC aligned with the decode on that edge. A full station
+  with no dispatch does not overwrite an existing entry.
 - Every occupied entry checks every valid FU lane for both missing tags on
   each edge. The values are captured independently; one broadcast can wake
   multiple entries and both operands. Already-ready operands are not changed.

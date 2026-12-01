@@ -57,17 +57,12 @@ module tomasulo_RS_top # (
   // If all slot are ready to be loaded, means RS is empty
   assign empty_rs_o = &slot_ready_s;
 
-  // Combinatorial logic to enable the right RS slot based on availability and instruction load
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
-      slot_enable_s <= '0;
-    end else begin
-      slot_enable_s <= '0;
-      for (int slot_index = 0; slot_index < RS_SIZE; slot_index++) begin
-        if (slot_ready_s[slot_index] && instr_load_i) begin
-          slot_enable_s[slot_index] <= 1'b1;
-          break;
-        end
+  always_comb begin
+    slot_enable_s = '0;
+    for (int slot_index = 0; slot_index < RS_SIZE; slot_index++) begin
+      if (slot_ready_s[slot_index] && instr_load_i) begin
+        slot_enable_s[slot_index] = 1'b1;
+        break;
       end
     end
   end
