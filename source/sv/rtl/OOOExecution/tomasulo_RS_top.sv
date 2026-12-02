@@ -25,6 +25,10 @@ module tomasulo_RS_top # (
   input logic [FUNC_UNIT_N -1 : 0][$clog2(ROB_SIZE)-1:0] fu_dest_i,
   input logic [FUNC_UNIT_N -1 : 0][31:0]                 fu_value_i,
   input logic [FUNC_UNIT_N -1 : 0]                       fu_valid_i,
+  input logic [4:0]                                      rdest_commit_i,
+  input logic [31:0]                                     rvalue_commit_i,
+  input logic [$clog2(ROB_SIZE)-1:0]                     rob_pos_commit_i,
+  input logic                                            ren_commit_i,
 
   output logic                                           full_rs_o,
   output logic                                           empty_rs_o,
@@ -127,6 +131,10 @@ module tomasulo_RS_top # (
           .fu_dest_i(fu_dest_i),
           .fu_value_i(fu_value_i),
           .fu_valid_i(fu_valid_i),
+          .rdest_commit_i(rdest_commit_i),
+          .rvalue_commit_i(rvalue_commit_i),
+          .rob_pos_commit_i(rob_pos_commit_i),
+          .ren_commit_i(ren_commit_i),
           // RS ready to be executed
           .rs_ready_o(slot_ready_exe_s[rs_index]),
           .rs1_o(rs1_s[rs_index]),

@@ -16,6 +16,10 @@ module tomasulo_rs_test_case #(
   logic [3:0][3:0] fu_dest = '0;
   logic [3:0][31:0] fu_value = '0;
   logic [3:0] fu_valid = '0;
+  logic [4:0] commit_dest = '0;
+  logic [31:0] commit_value = '0;
+  logic [3:0] commit_tag = '0;
+  logic commit_valid = 1'b0;
   logic issue_ready, dispatch_valid;
   logic full_rs, empty_rs;
   logic fu_enable = 1'b0;
@@ -31,6 +35,8 @@ module tomasulo_rs_test_case #(
     .rob_value1_s(tag1), .rob_value2_s(tag2),
     .instr_load_i(load), .instr_i(instruction), .pc_i(pc), .rob_dest_i(destination),
     .fu_dest_i(fu_dest), .fu_value_i(fu_value), .fu_valid_i(fu_valid),
+    .rdest_commit_i(commit_dest), .rvalue_commit_i(commit_value),
+    .rob_pos_commit_i(commit_tag), .ren_commit_i(commit_valid),
     .full_rs_o(full_rs), .empty_rs_o(empty_rs), .fu_en_i(fu_enable),
     .fu_exe_en_o(dispatch_valid), .rs1_o(source1), .rs2_o(source2),
     .instr_o(dispatched_instruction), .pc_o(dispatched_pc), .rd_o(dispatched_destination)
@@ -178,6 +184,45 @@ module tomasulo_rs_test_case #(
     @(negedge clk);
     load = 1'b0;
     fu_valid = '0;
+    tick();
+    expect_idle();
+
+    @(negedge clk);
+    tag1 = 4'd5;
+    tag2 = 4'd5;
+    drive_instruction(13, 1'b0);
+    tick();
+    expect_idle();
+    @(negedge clk);
+    load = 1'b0;
+    commit_dest = 5'd1;
+    commit_tag = 4'd5;
+    commit_value = 32'h55;
+    commit_valid = 1'b1;
+    tick();
+    expect_dispatch(13, 32'h55, 32'h55);
+    @(negedge clk);
+    commit_valid = 1'b0;
+    tick();
+    expect_idle();
+
+    @(negedge clk);
+    tag1 = 4'd6;
+    tag2 = 4'd7;
+    drive_instruction(14, 1'b0);
+    commit_tag = 4'd6;
+    commit_value = 32'h66;
+    commit_valid = 1'b1;
+    tick();
+    expect_idle();
+    @(negedge clk);
+    load = 1'b0;
+    commit_tag = 4'd7;
+    commit_value = 32'h77;
+    tick();
+    expect_dispatch(14, 32'h66, 32'h77);
+    @(negedge clk);
+    commit_valid = 1'b0;
     tick();
     expect_idle();
 

@@ -24,6 +24,10 @@ module tomasulo_RS # (
   input logic [FUNC_UNIT_N -1 : 0][$clog2(ROB_SIZE)-1:0] fu_dest_i,
   input logic [FUNC_UNIT_N -1 : 0][31:0]                 fu_value_i,
   input logic [FUNC_UNIT_N -1 : 0]                      fu_valid_i,
+  input logic [4:0]                                      rdest_commit_i,
+  input logic [31:0]                                     rvalue_commit_i,
+  input logic [$clog2(ROB_SIZE)-1:0]                     rob_pos_commit_i,
+  input logic                                            ren_commit_i,
 
   // Empty slot
   output logic                                        issue_ready_o,
@@ -90,6 +94,17 @@ module tomasulo_RS # (
           vk_avail_next_s = 1'b1;
         end
       end
+
+      if (!vj_avail_next_s && ren_commit_i && (rdest_commit_i != 5'd0) &&
+          (rob_pos_commit_i == qj_next_s)) begin
+        vj_next_s = rvalue_commit_i;
+        vj_avail_next_s = 1'b1;
+      end
+      if (!vk_avail_next_s && ren_commit_i && (rdest_commit_i != 5'd0) &&
+          (rob_pos_commit_i == qk_next_s)) begin
+        vk_next_s = rvalue_commit_i;
+        vk_avail_next_s = 1'b1;
+      end
     end
   end
 
@@ -121,6 +136,11 @@ module tomasulo_RS # (
         busy_s <= 1'b0;
         vj_avail_s <= 1'b0;
         vk_avail_s <= 1'b0;
+      end else if (busy_s) begin
+        vj_s <= vj_next_s;
+        vk_s <= vk_next_s;
+        vj_avail_s <= vj_avail_next_s;
+        vk_avail_s <= vk_avail_next_s;
       end
     end
   end

@@ -64,6 +64,10 @@ surrounding issue and retirement path still has limitations:
   each edge. The values are captured independently; one broadcast can wake
   multiple entries and both operands. Already-ready operands are not changed.
   If duplicate valid tags appear, the lowest-index FU lane wins.
+- ROB commit broadcasts also wake entries by ROB position, so an operand is
+  not lost when its FU result leaves the result bus before the dependent
+  instruction becomes ready. A matching commit is considered on allocation
+  as well as for already-occupied entries.
 - Newly allocated entries also capture matching broadcasts on the allocation
   edge, avoiding a missed result during insertion.
 - `slot_ready_o` marks occupied entries with both operands present. Arbitration
