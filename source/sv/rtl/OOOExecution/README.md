@@ -1,5 +1,11 @@
 # OOO ID/EX Waveform Model
 
+`riscv_id_ex_stage_selfcheck_tb` is a directed, self-checking testbench for
+the OOO ID/EX functional units, RAW/WAR/WAW hazards, taken branch and jump
+redirects, memory store/load behavior, and delayed register-file writeback.
+Run it from WSL with
+`source/sv/tb/run_riscv_id_ex_stage_selfcheck_tb.sh`.
+
 `riscv_ooo_id_ex_stage_tb` initializes `x1` for the early negative-offset
 memory operations, drives 50 distinct instructions one per cycle, then allows
 100 observation cycles. It generates a hierarchical VCD and checks that the

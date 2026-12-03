@@ -15,24 +15,24 @@ module tomasulo_top # (
 (
   input logic clk_i,
   input logic rst_i,
-  input logic [31:0] instr_i,
-  input logic [31:0] pc_i,
+  input logic [31:0]                      instr_i,
+  input logic [31:0]                      pc_i,
   // Output to functional units
-  output logic [FUNC_UNIT_N - 1:0] [31:0] source_value1_o,
-  output logic [FUNC_UNIT_N - 1:0] [31:0] source_value2_o,
-  output logic [FUNC_UNIT_N - 1:0] [$clog2(ROB_SIZE)-1:0] destination_o,
-  output logic [FUNC_UNIT_N - 1:0]        fu_en_o,
-  output logic [FUNC_UNIT_N - 1:0]        rs_accept_o,
-  output logic [FUNC_UNIT_N - 1:0] [31:0] instr_o,
-  output logic [FUNC_UNIT_N - 1:0] [31:0] pc_o,
-  output logic commit_valid_o,
-  output logic [4:0] commit_rd_o,
-  output logic [31:0] commit_value_o,
-  output logic illegal_instr_o,
+  output logic [FUNC_UNIT_N - 1:0] [31:0] source_value1_to_fu_o,
+  output logic [FUNC_UNIT_N - 1:0] [31:0] source_value2_to_fu_o,
+  output logic [FUNC_UNIT_N - 1:0] [$clog2(ROB_SIZE)-1:0] destination_o, // ROB position of destination register 
+  output logic [FUNC_UNIT_N - 1:0]        fu_en_o,                       // Enable of FU's
+  output logic [FUNC_UNIT_N - 1:0]        rs_accept_o,                   // UNUSED
+  output logic [FUNC_UNIT_N - 1:0] [31:0] instr_o,                       // Instruction to FU's
+  output logic [FUNC_UNIT_N - 1:0] [31:0] pc_o,                          // PC to FU's
+  output logic                            commit_valid_o,                // UNUSED
+  output logic [4:0]                      commit_rd_o,                   // UNUSED
+  output logic [31:0]                     commit_value_o,                // UNUSED
+  output logic                            illegal_instr_o,
   // Input results from functional units
-  input logic [FUNC_UNIT_N - 1:0] [31:0] result_value_i,
-  input logic [FUNC_UNIT_N - 1:0] [$clog2(ROB_SIZE)-1:0] result_dest_i,
-  input logic [FUNC_UNIT_N - 1:0]  result_en_i
+  input logic [FUNC_UNIT_N - 1:0] [31:0]  result_value_i,
+  input logic [FUNC_UNIT_N - 1:0] [$clog2(ROB_SIZE)-1:0] result_dest_i,  // ROB position of destination register
+  input logic [FUNC_UNIT_N - 1:0]         result_en_i
 
 );
 
@@ -169,8 +169,8 @@ generate
     .fu_en_i(1'b1),
 
     .fu_exe_en_o(fu_en_o[rs_index]),
-    .rs1_o(source_value1_o[rs_index]),
-    .rs2_o(source_value2_o[rs_index]),
+    .rs1_o(source_value1_to_fu_o[rs_index]),
+    .rs2_o(source_value2_to_fu_o[rs_index]),
     .rd_o(destination_o[rs_index])
     );
   end
