@@ -27,6 +27,8 @@ module riscv # (
   input  logic        dahb_hresp_i
 );
 
+  import riscv_instr_pkg::*;
+
   // IF stage outputs.
   logic        if_valid_q;
   logic [31:0] if_pc_q;
@@ -35,6 +37,7 @@ module riscv # (
   // Register-file read addresses/data derived from IF/ID instruction.
   logic [4:0] rs1_addr;
   logic [4:0] rs2_addr;
+  riscv_instr_fields_t if_instr_fields_s;
   logic [31:0] rs1_data;
   logic [31:0] rs2_data;
   logic [31:0] rs1_data_fwd;
@@ -98,8 +101,9 @@ module riscv # (
     .ahb_hresp_i         (ahb_hresp_i)           // Instruction fetch AHB-Lite response (not evaluated in v1).
   );
 
-  assign rs1_addr = if_instr_q[19:15];
-  assign rs2_addr = if_instr_q[24:20];
+  assign if_instr_fields_s = decode_r(if_instr_q);
+  assign rs1_addr = if_instr_fields_s[RISCV_FIELD_RS1][4:0];
+  assign rs2_addr = if_instr_fields_s[RISCV_FIELD_RS2][4:0];
 
   // Load-use interlock: stall one cycle when a load destination is consumed
   // by the instruction currently held in IF/ID.

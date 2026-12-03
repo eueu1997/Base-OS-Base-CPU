@@ -105,6 +105,7 @@ From the repository root, in an environment with Xcelium configured:
 
 ```sh
 xrun -64bit -sv -access +rwc -top riscv_ooo_id_ex_stage_tb \
+  source/sv/rtl/riscv_instr_pkg.sv \
   source/sv/rtl/OOOExecution/tomasulo_RF.sv \
   source/sv/rtl/OOOExecution/tomasulo_ROB.sv \
   source/sv/rtl/OOOExecution/tomasulo_RS.sv \

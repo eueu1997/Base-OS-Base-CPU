@@ -22,6 +22,8 @@ module riscv_fu_memory #(
   output logic [31:0] wdata_o,
   output logic illegal_instr_o
 );
+  import riscv_instr_pkg::*;
+
   localparam longint unsigned MEMORY_BYTES_EXT = 64'(MEMORY_BYTES);
 
   logic [7:0] memory [0:MEMORY_BYTES-1];
@@ -35,6 +37,8 @@ module riscv_fu_memory #(
   logic address_valid_s;
   longint unsigned offset_s;
   integer access_bytes_s;
+  riscv_instr_fields_t decoded_i_s;
+  riscv_instr_fields_t decoded_s_s;
 
   assign dest_o = dest_i;
 
@@ -44,6 +48,8 @@ module riscv_fu_memory #(
   end
 
   always_comb begin
+    decoded_i_s = decode_i(instr_i);
+    decoded_s_s = decode_s(instr_i);
     address_s = '0;
     immediate_s = '0;
     load_data_s = '0;
@@ -55,23 +61,23 @@ module riscv_fu_memory #(
     offset_s = 0;
     access_bytes_s = 4;
 
-    if (instr_i[6:0] == 7'b0000011) begin
-      immediate_s = {{20{instr_i[31]}}, instr_i[31:20]};
-      case (instr_i[14:12])
-        3'b000: begin width_s = 2'b00; sign_ext_s = 1'b1; encoding_valid_s = 1'b1; end
-        3'b001: begin width_s = 2'b01; sign_ext_s = 1'b1; encoding_valid_s = 1'b1; end
-        3'b010: begin width_s = 2'b10; encoding_valid_s = 1'b1; end
-        3'b100: begin width_s = 2'b00; encoding_valid_s = 1'b1; end
-        3'b101: begin width_s = 2'b01; encoding_valid_s = 1'b1; end
+    if (decoded_i_s[RISCV_FIELD_OPCODE][6:0] == `RISCV_OPCODE_LOAD) begin
+      immediate_s = decoded_i_s[RISCV_FIELD_IMM];
+      case (decoded_i_s[RISCV_FIELD_FUNCT3][2:0])
+        `RISCV_FUNCT3_LB: begin width_s = 2'b00; sign_ext_s = 1'b1; encoding_valid_s = 1'b1; end
+        `RISCV_FUNCT3_LH: begin width_s = 2'b01; sign_ext_s = 1'b1; encoding_valid_s = 1'b1; end
+        `RISCV_FUNCT3_LW: begin width_s = 2'b10; encoding_valid_s = 1'b1; end
+        `RISCV_FUNCT3_LBU: begin width_s = 2'b00; encoding_valid_s = 1'b1; end
+        `RISCV_FUNCT3_LHU: begin width_s = 2'b01; encoding_valid_s = 1'b1; end
         default: begin end
       endcase
-    end else if (instr_i[6:0] == 7'b0100011) begin
-      immediate_s = {{20{instr_i[31]}}, instr_i[31:25], instr_i[11:7]};
+    end else if (decoded_s_s[RISCV_FIELD_OPCODE][6:0] == `RISCV_OPCODE_STORE) begin
+      immediate_s = decoded_s_s[RISCV_FIELD_IMM];
       is_store_s = 1'b1;
-      case (instr_i[14:12])
-        3'b000: begin width_s = 2'b00; encoding_valid_s = 1'b1; end
-        3'b001: begin width_s = 2'b01; encoding_valid_s = 1'b1; end
-        3'b010: begin width_s = 2'b10; encoding_valid_s = 1'b1; end
+      case (decoded_s_s[RISCV_FIELD_FUNCT3][2:0])
+        `RISCV_FUNCT3_SB: begin width_s = 2'b00; encoding_valid_s = 1'b1; end
+        `RISCV_FUNCT3_SH: begin width_s = 2'b01; encoding_valid_s = 1'b1; end
+        `RISCV_FUNCT3_SW: begin width_s = 2'b10; encoding_valid_s = 1'b1; end
         default: begin end
       endcase
     end

@@ -511,6 +511,21 @@ v1 implementation notes:
   by the toolchain but expanded into supported base RV32I instructions.
 \end{itemize}
 
+Shared instruction encodings and field extraction are defined in
+\texttt{source/sv/rtl/riscv\_instr\_pkg.sv} and used by the in-order core
+and exploratory OOO RTL. The OOO implementation is not part of the v1
+architecture baseline. The package provides R/I/S/B/U/J encoders, per-format
+decoders, and opcode/function macros. Decoder results are a seven-entry
+array (\texttt{opcode}, \texttt{rd}, \texttt{funct3}, \texttt{rs1},
+\texttt{rs2}, \texttt{funct7}, \texttt{imm}); fields are zero-extended,
+while decoded immediates are sign-extended (U-type values are shifted
+left by 12).
+
+The package is an encoding/format reference, not a feature declaration:
+the supported instruction subset and illegal-instruction behavior
+remain defined by the RTL status above. Compile the package before RTL
+modules that import it.
+
 \hypertarget{52-risc-v-instruction-catalog-reference-for-isa-extensions}{%
 \subsubsection{5.2 RISC-V instruction catalog (reference for ISA
 extensions)}\label{52-risc-v-instruction-catalog-reference-for-isa-extensions}}
@@ -1174,6 +1189,10 @@ control}\label{151-active-datapath-and-control}}
 
 \begin{itemize}
 \tightlist
+\item
+  \texttt{riscv\_instr\_pkg.sv}: shared RV32I instruction-format
+  encoders, decoders, and opcode/function macros used by the in-order
+  core and exploratory OOO implementation.
 \item
   \texttt{riscv\_top.sv}: wrapper, I/D arbiter, and unified RAM.
 \item

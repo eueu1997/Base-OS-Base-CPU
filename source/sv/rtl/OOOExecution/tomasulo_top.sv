@@ -36,6 +36,8 @@ module tomasulo_top # (
 
 );
 
+  import riscv_instr_pkg::*;
+
   logic [$clog2(ROB_SIZE)-1 : 0]  rob_pos_issued_inst_s;
   logic [4:0]                     rdest_commit_s;
   logic [31:0]                    rvalue_commit_s;
@@ -61,32 +63,25 @@ module tomasulo_top # (
   logic [6:0] opcode;
   logic [2:0] funct3;
   logic [6:0] funct7;
-  logic [31:0] imm_i, imm_b, imm_j, imm_u, imm_s;
   logic [4:0] rd_s;
   logic [4:0] rs1_s;
   logic [4:0] rs2_s;
+  riscv_instr_fields_t decoded_r_s;
 
   assign commit_valid_o = ren_commit_s;
   assign commit_rd_o = rdest_commit_s;
   assign commit_value_o = rvalue_commit_s;
 
   // Instruction decoding
-  assign rd_s = instr_i[11:7];
-  assign rs1_s = instr_i[19:15];
-  assign rs2_s = instr_i[24:20];
+  assign decoded_r_s = decode_r(instr_i);
 
-  assign opcode   = instr_i[6:0];
-  assign funct3   = instr_i[14:12];
-  assign funct7   = instr_i[31:25];
-  // Immediate values
-  assign imm_i    = {{20{instr_i[31]}}, instr_i[31:20]};
-  assign imm_b    = {{20{instr_i[31]}}, instr_i[7], instr_i[30:25], instr_i[11:8], 1'b0};
-  assign imm_j    = {{11{instr_i[31]}}, instr_i[31], instr_i[19:12], instr_i[20], instr_i[30:21], 1'b0};
-  assign imm_u    = {instr_i[31:12], 12'h000};
-   // S-type immediate: split between bits [31:25] and [11:7] for store instructions.
-  assign imm_s  = {{20{instr_i[31]}}, instr_i[31:25], instr_i[11:7]};
+  assign rd_s = decoded_r_s[RISCV_FIELD_RD][4:0];
+  assign rs1_s = decoded_r_s[RISCV_FIELD_RS1][4:0];
+  assign rs2_s = decoded_r_s[RISCV_FIELD_RS2][4:0];
 
-
+  assign opcode = decoded_r_s[RISCV_FIELD_OPCODE][6:0];
+  assign funct3 = decoded_r_s[RISCV_FIELD_FUNCT3][2:0];
+  assign funct7 = decoded_r_s[RISCV_FIELD_FUNCT7][6:0];
   tomasulo_ROB #
   (
     .ROB_SIZE(ROB_SIZE),
@@ -181,38 +176,38 @@ endgenerate
     illegal_instr_o = 1'b0;
 
     unique case (opcode)
-      7'b0110011: begin
+      `RISCV_OPCODE_OP: begin
         unique case ({funct7, funct3})
-          10'b0000000_000: instr_load_s[RS_ADD] = 1'b1;
-          10'b0100000_000: instr_load_s[RS_SUB] = 1'b1;
-          10'b0000000_001,
-          10'b0000000_101,
-          10'b0100000_101: instr_load_s[RS_SHIFT] = 1'b1;
-          10'b0000000_100,
-          10'b0000000_110,
-          10'b0000000_111: instr_load_s[RS_BITWISE] = 1'b1;
-          10'b0000000_010,
-          10'b0000000_011: instr_load_s[RS_COMPARE] = 1'b1;
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_ADD_SUB}: instr_load_s[RS_ADD] = 1'b1;
+          {`RISCV_FUNCT7_SUB_SRA, `RISCV_FUNCT3_ADD_SUB}: instr_load_s[RS_SUB] = 1'b1;
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SLL},
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SHIFT_RIGHT},
+          {`RISCV_FUNCT7_SUB_SRA, `RISCV_FUNCT3_SHIFT_RIGHT}: instr_load_s[RS_SHIFT] = 1'b1;
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_XOR},
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_OR},
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_AND}: instr_load_s[RS_BITWISE] = 1'b1;
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SLT},
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SLTU}: instr_load_s[RS_COMPARE] = 1'b1;
           default: illegal_instr_o = 1'b1;
         endcase
       end
 
-      7'b0010011: begin
+      `RISCV_OPCODE_OP_IMM: begin
         unique case (funct3)
-          3'b000: instr_load_s[RS_ADD] = 1'b1;
-          3'b010,
-          3'b011: instr_load_s[RS_COMPARE] = 1'b1;
-          3'b100,
-          3'b110,
-          3'b111: instr_load_s[RS_BITWISE] = 1'b1;
-          3'b001: begin
-            if (funct7 == 7'b0000000)
+          `RISCV_FUNCT3_ADD_SUB: instr_load_s[RS_ADD] = 1'b1;
+          `RISCV_FUNCT3_SLT,
+          `RISCV_FUNCT3_SLTU: instr_load_s[RS_COMPARE] = 1'b1;
+          `RISCV_FUNCT3_XOR,
+          `RISCV_FUNCT3_OR,
+          `RISCV_FUNCT3_AND: instr_load_s[RS_BITWISE] = 1'b1;
+          `RISCV_FUNCT3_SLL: begin
+            if (funct7 == `RISCV_FUNCT7_BASE)
               instr_load_s[RS_SHIFT] = 1'b1;
             else
               illegal_instr_o = 1'b1;
           end
-          3'b101: begin
-            if ((funct7 == 7'b0000000) || (funct7 == 7'b0100000))
+          `RISCV_FUNCT3_SHIFT_RIGHT: begin
+            if ((funct7 == `RISCV_FUNCT7_BASE) || (funct7 == `RISCV_FUNCT7_SUB_SRA))
               instr_load_s[RS_SHIFT] = 1'b1;
             else
               illegal_instr_o = 1'b1;
@@ -221,35 +216,39 @@ endgenerate
         endcase
       end
 
-      7'b0110111,
-      7'b0010111: instr_load_s[RS_ADD] = 1'b1;
+      `RISCV_OPCODE_LUI,
+      `RISCV_OPCODE_AUIPC: instr_load_s[RS_ADD] = 1'b1;
 
-      7'b1100011: begin
+      `RISCV_OPCODE_BRANCH: begin
         unique case (funct3)
-          3'b000, 3'b001, 3'b100, 3'b101, 3'b110, 3'b111:
+          `RISCV_FUNCT3_BEQ, `RISCV_FUNCT3_BNE,
+          `RISCV_FUNCT3_BLT, `RISCV_FUNCT3_BGE,
+          `RISCV_FUNCT3_BLTU, `RISCV_FUNCT3_BGEU:
             instr_load_s[RS_BRANCH] = 1'b1;
           default: illegal_instr_o = 1'b1;
         endcase
       end
 
-      7'b1101111: instr_load_s[RS_JUMP] = 1'b1;
-      7'b1100111: begin
-        if (funct3 == 3'b000)
+      `RISCV_OPCODE_JAL: instr_load_s[RS_JUMP] = 1'b1;
+      `RISCV_OPCODE_JALR: begin
+        if (funct3 == `RISCV_FUNCT3_JALR)
           instr_load_s[RS_JUMP] = 1'b1;
         else
           illegal_instr_o = 1'b1;
       end
 
-      7'b0000011: begin
+      `RISCV_OPCODE_LOAD: begin
         unique case (funct3)
-          3'b000, 3'b001, 3'b010, 3'b100, 3'b101:
+          `RISCV_FUNCT3_LB, `RISCV_FUNCT3_LH, `RISCV_FUNCT3_LW,
+          `RISCV_FUNCT3_LBU, `RISCV_FUNCT3_LHU:
             instr_load_s[RS_MEMORY] = 1'b1;
           default: illegal_instr_o = 1'b1;
         endcase
       end
-      7'b0100011: begin
+      `RISCV_OPCODE_STORE: begin
         unique case (funct3)
-          3'b000, 3'b001, 3'b010: instr_load_s[RS_MEMORY] = 1'b1;
+          `RISCV_FUNCT3_SB, `RISCV_FUNCT3_SH, `RISCV_FUNCT3_SW:
+            instr_load_s[RS_MEMORY] = 1'b1;
           default: illegal_instr_o = 1'b1;
         endcase
       end

@@ -1,6 +1,8 @@
 `timescale 1ns/1ps
 
 module riscv_id_ex_stage_selfcheck_tb;
+  import riscv_instr_pkg::*;
+
   localparam time CLK_PERIOD = 10ns;
   localparam logic [31:0] NOP = 32'h00000013;
   localparam int REGISTER_TIMEOUT = 80;
@@ -46,7 +48,7 @@ module riscv_id_ex_stage_selfcheck_tb;
     input logic [4:0] rd,
     input logic [6:0] opcode
   );
-    enc_i = {imm[11:0], rs1, funct3, rd, opcode};
+    enc_i = encode_i(imm[11:0], rs1, funct3, rd, opcode);
   endfunction
 
   function automatic logic [31:0] enc_r(
@@ -56,7 +58,7 @@ module riscv_id_ex_stage_selfcheck_tb;
     input logic [2:0] funct3,
     input logic [4:0] rd
   );
-    enc_r = {funct7, rs2, rs1, funct3, rd, 7'b0110011};
+    enc_r = encode_r(funct7, rs2, rs1, funct3, rd, `RISCV_OPCODE_OP);
   endfunction
 
   function automatic logic [31:0] enc_s(
@@ -65,7 +67,7 @@ module riscv_id_ex_stage_selfcheck_tb;
     input logic [4:0] rs1,
     input logic [2:0] funct3
   );
-    enc_s = {imm[11:5], rs2, rs1, funct3, imm[4:0], 7'b0100011};
+    enc_s = encode_s(imm[11:0], rs2, rs1, funct3, `RISCV_OPCODE_STORE);
   endfunction
 
   function automatic logic [31:0] enc_b(
@@ -74,17 +76,52 @@ module riscv_id_ex_stage_selfcheck_tb;
     input logic [4:0] rs1,
     input logic [2:0] funct3
   );
-    enc_b = {offset[12], offset[10:5], rs2, rs1, funct3,
-             offset[4:1], offset[11], 7'b1100011};
+    enc_b = encode_b(offset[12:0], rs2, rs1, funct3, `RISCV_OPCODE_BRANCH);
   endfunction
 
   function automatic logic [31:0] enc_j(
     input integer signed offset,
     input logic [4:0] rd
   );
-    enc_j = {offset[20], offset[10:1], offset[11], offset[19:12],
-             rd, 7'b1101111};
+    enc_j = encode_j(offset[20:0], rd, `RISCV_OPCODE_JAL);
   endfunction
+
+  task automatic check_instruction_package;
+    riscv_instr_fields_t fields;
+    begin
+      fields = decode_r(encode_r(`RISCV_FUNCT7_SUB_SRA, 5'd3, 5'd2,
+                                 `RISCV_FUNCT3_ADD_SUB, 5'd1, `RISCV_OPCODE_OP));
+      if ((fields[RISCV_FIELD_OPCODE][6:0] != `RISCV_OPCODE_OP) ||
+          (fields[RISCV_FIELD_RD][4:0] != 5'd1) ||
+          (fields[RISCV_FIELD_RS1][4:0] != 5'd2) ||
+          (fields[RISCV_FIELD_RS2][4:0] != 5'd3) ||
+          (fields[RISCV_FIELD_FUNCT7][6:0] != `RISCV_FUNCT7_SUB_SRA))
+        $fatal(1, "R-type encoder/decoder check failed");
+
+      fields = decode_i(encode_i(-12'sd12, 5'd2, `RISCV_FUNCT3_ADD_SUB,
+                                 5'd1, `RISCV_OPCODE_OP_IMM));
+      if (fields[RISCV_FIELD_IMM] != 32'hffff_fff4)
+        $fatal(1, "I-type immediate decode check failed");
+
+      fields = decode_s(encode_s(-12'sd16, 5'd3, 5'd2, `RISCV_FUNCT3_SW,
+                                 `RISCV_OPCODE_STORE));
+      if (fields[RISCV_FIELD_IMM] != 32'hffff_fff0)
+        $fatal(1, "S-type immediate decode check failed");
+
+      fields = decode_b(encode_b(13'sd8, 5'd3, 5'd2, `RISCV_FUNCT3_BEQ,
+                                 `RISCV_OPCODE_BRANCH));
+      if (fields[RISCV_FIELD_IMM] != 32'd8)
+        $fatal(1, "B-type immediate decode check failed");
+
+      fields = decode_u(encode_u(20'hab_cde, 5'd1, `RISCV_OPCODE_LUI));
+      if (fields[RISCV_FIELD_IMM] != 32'habcd_e000)
+        $fatal(1, "U-type immediate decode check failed");
+
+      fields = decode_j(encode_j(-21'sd4, 5'd1, `RISCV_OPCODE_JAL));
+      if (fields[RISCV_FIELD_IMM] != 32'hffff_fffc)
+        $fatal(1, "J-type immediate decode check failed");
+    end
+  endtask
 
   task automatic reset_case;
     begin
@@ -166,6 +203,7 @@ module riscv_id_ex_stage_selfcheck_tb;
   endtask
 
   initial begin
+    check_instruction_package();
     reset_case();
 
     issue(enc_i(8, 5'd0, 3'b000, 5'd1, 7'b0010011));

@@ -9,6 +9,7 @@ export PYTHONPATH := $(COCOTB_DIR):$(PYTHONPATH)
 COMPILE_ARGS += --timing -Wno-fatal
 
 VERILOG_SOURCES = \
+	$(abspath $(RTL_DIR)/../riscv_instr_pkg.sv) \
 	$(RTL_DIR)/tomasulo_top.sv \
 	$(RTL_DIR)/tomasulo_ROB.sv \
 	$(RTL_DIR)/tomasulo_RF.sv \

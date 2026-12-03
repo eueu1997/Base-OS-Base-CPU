@@ -16,6 +16,7 @@ verilator \
   -Wno-fatal \
   --top-module riscv_id_ex_stage_selfcheck_tb \
   --Mdir "$BUILD_DIR" \
+  "$SCRIPT_DIR/../rtl/riscv_instr_pkg.sv" \
   "$SCRIPT_DIR/riscv_id_ex_stage_selfcheck_tb.sv" \
   "$RTL_DIR/riscv_id_ex_stage.sv" \
   "$RTL_DIR/tomasulo_top.sv" \
@@ -33,4 +34,4 @@ verilator \
 
 (cd "$BUILD_DIR" && ./Vriscv_id_ex_stage_selfcheck_tb)
 
-gtkwave /mnt/c/Users/eueu/Documents/Progetti/Base-OS-Base-CPU/source/sv/tb/build/verilator-riscv-id-ex-stage-selfcheck-tb/riscv_id_ex_stage_selfcheck_tb.vcd
+#gtkwave /mnt/c/Users/eueu/Documents/Progetti/Base-OS-Base-CPU/source/sv/tb/build/verilator-riscv-id-ex-stage-selfcheck-tb/riscv_id_ex_stage_selfcheck_tb.vcd

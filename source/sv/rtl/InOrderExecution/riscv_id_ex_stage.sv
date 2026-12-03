@@ -7,7 +7,8 @@
 //
 // Functionality
 // - Implements the combined Instruction Decode / Execute stage for the v1 core.
-// - Decodes a minimal RV32I subset and generates write-back control/data.
+// - Uses riscv_instr_pkg for RV32I field/immediate decoding and generates
+//   write-back control/data for the supported instruction subset.
 // - Flags illegal instructions for trap handling in later pipeline logic.
 //
 // RV32I Instruction Structure (32-bit)
@@ -19,74 +20,8 @@
 // - funct7 : instr[31:25] -> extended sub-operation selector (R-type)
 // - imm    : immediate field encoding depends on instruction type
 //
-// Instruction Types Used in This Module
-// - I-type: ALU-immediate operations (example: ADDI)
-// - R-type: ALU register-register operations (examples: ADD, SUB)
-// - U-type: upper-immediate operations (example: LUI)
-//
-// Execution Decode Table (imported from architecture spec)
-// Format:
-// INSTR   | Description                             | opcode | funct3 | funct7/funct12 | Status
-//
-// R-type integer ALU
-// - ADD   | rd = rs1 + rs2                          | 0110011 | 000 | 0000000 | implemented
-// - SUB   | rd = rs1 - rs2                          | 0110011 | 000 | 0100000 | implemented
-// - SLL   | rd = rs1 << rs2[4:0]                    | 0110011 | 001 | 0000000 | implemented
-// - SLT   | rd = (rs1 < rs2) signed                 | 0110011 | 010 | 0000000 | implemented
-// - SLTU  | rd = (rs1 < rs2) unsigned               | 0110011 | 011 | 0000000 | implemented
-// - XOR   | rd = rs1 ^ rs2                          | 0110011 | 100 | 0000000 | implemented
-// - SRL   | rd = rs1 >> rs2[4:0] logical            | 0110011 | 101 | 0000000 | implemented
-// - SRA   | rd = rs1 >>> rs2[4:0] arithmetic        | 0110011 | 101 | 0100000 | implemented
-// - OR    | rd = rs1 | rs2                          | 0110011 | 110 | 0000000 | implemented
-// - AND   | rd = rs1 & rs2                          | 0110011 | 111 | 0000000 | implemented
-//
-// I-type integer ALU
-// - ADDI  | rd = rs1 + imm                          | 0010011 | 000 | n/a     | implemented
-// - SLTI  | rd = (rs1 < imm) signed                 | 0010011 | 010 | n/a     | implemented
-// - SLTIU | rd = (rs1 < imm) unsigned               | 0010011 | 011 | n/a     | implemented
-// - XORI  | rd = rs1 ^ imm                          | 0010011 | 100 | n/a     | implemented
-// - ORI   | rd = rs1 | imm                          | 0010011 | 110 | n/a     | implemented
-// - ANDI  | rd = rs1 & imm                          | 0010011 | 111 | n/a     | implemented
-// - SLLI  | rd = rs1 << shamt                       | 0010011 | 001 | 0000000 | implemented
-// - SRLI  | rd = rs1 >> shamt logical               | 0010011 | 101 | 0000000 | implemented
-// - SRAI  | rd = rs1 >>> shamt arithmetic           | 0010011 | 101 | 0100000 | implemented
-//
-// U/J/B-type control and PC-relative
-// - LUI   | rd = imm20 << 12                        | 0110111 | n/a | n/a     | implemented
-// - AUIPC | rd = pc + (imm20 << 12)                 | 0010111 | n/a | n/a     | implemented
-// - JAL   | rd = pc+4; pc = pc + offset             | 1101111 | n/a | n/a     | implemented
-// - JALR  | rd = pc+4; pc = (rs1 + imm) & ~1        | 1100111 | 000 | n/a     | implemented
-// - BEQ   | if (rs1 == rs2) branch                  | 1100011 | 000 | n/a     | implemented
-// - BNE   | if (rs1 != rs2) branch                  | 1100011 | 001 | n/a     | implemented
-// - BLT   | if (rs1 < rs2) signed branch            | 1100011 | 100 | n/a     | implemented
-// - BGE   | if (rs1 >= rs2) signed branch           | 1100011 | 101 | n/a     | implemented
-// - BLTU  | if (rs1 < rs2) unsigned branch          | 1100011 | 110 | n/a     | implemented
-// - BGEU  | if (rs1 >= rs2) unsigned branch         | 1100011 | 111 | n/a     | implemented
-//
-// Load/store
-// - LB    | load byte, sign-extend                  | 0000011 | 000 | n/a     | planned
-// - LH    | load halfword, sign-extend              | 0000011 | 001 | n/a     | planned
-// - LW    | load word                               | 0000011 | 010 | n/a     | planned
-// - LBU   | load byte, zero-extend                  | 0000011 | 100 | n/a     | planned
-// - LHU   | load halfword, zero-extend              | 0000011 | 101 | n/a     | planned
-// - SB    | store byte                              | 0100011 | 000 | n/a     | planned
-// - SH    | store halfword                          | 0100011 | 001 | n/a     | planned
-// - SW    | store word                              | 0100011 | 010 | n/a     | planned
-//
-// System/CSR/fence
-// - ECALL | environment call trap                   | 1110011 | 000 | 000000000000 | planned
-// - EBREAK| breakpoint trap                         | 1110011 | 000 | 000000000001 | planned
-// - CSRRW | CSR read/write                          | 1110011 | 001 | CSR      | planned
-// - CSRRS | CSR read/set                            | 1110011 | 010 | CSR      | planned
-// - CSRRC | CSR read/clear                          | 1110011 | 011 | CSR      | planned
-// - CSRRWI| CSR immediate write                     | 1110011 | 101 | CSR      | planned
-// - CSRRSI| CSR immediate set                       | 1110011 | 110 | CSR      | planned
-// - CSRRCI| CSR immediate clear                     | 1110011 | 111 | CSR      | planned
-// - FENCE | memory ordering barrier                 | 0001111 | 000 | pred/succ| planned
-// - FENCE.I| instruction fetch barrier              | 0001111 | 001 | immediate| planned
-//
-// Decode Rule for Unsupported Encodings
-// - Any opcode/funct combination outside this LUT is flagged as illegal.
+// Instruction formats and field extraction are defined by riscv_instr_pkg.
+// The opcode/function cases below still define this core's implemented subset.
 //
 // Integration Notes
 // - Output registers are implemented inside this stage.
@@ -130,6 +65,8 @@ module riscv_id_ex_stage (
   output logic [4:0]  load_rd_o            // Destination register for load data
 );
 
+  import riscv_instr_pkg::*;
+
   // Decoded instruction fields used by the minimal v1 datapath.
   logic [6:0] opcode;
   logic [2:0] funct3;
@@ -139,6 +76,12 @@ module riscv_id_ex_stage (
   logic [31:0] imm_j;
   logic [31:0] imm_u;
   logic [31:0] imm_s;  // S-type immediate for store instructions.
+  riscv_instr_fields_t decoded_r_s;
+  riscv_instr_fields_t decoded_i_s;
+  riscv_instr_fields_t decoded_s_s;
+  riscv_instr_fields_t decoded_b_s;
+  riscv_instr_fields_t decoded_u_s;
+  riscv_instr_fields_t decoded_j_s;
 
   // Control and datapath signals for dedicated execution submodules.
   logic        addsub_enable;
@@ -232,20 +175,24 @@ module riscv_id_ex_stage (
   );
 
   always_comb begin
-    // Extract common RISC-V fields.
-    opcode = instr_i[6:0];
-    funct3 = instr_i[14:12];
-    funct7 = instr_i[31:25];
-    imm_i  = {{20{instr_i[31]}}, instr_i[31:20]};
-    imm_b  = {{20{instr_i[31]}}, instr_i[7], instr_i[30:25], instr_i[11:8], 1'b0};
-    imm_j  = {{11{instr_i[31]}}, instr_i[31], instr_i[19:12], instr_i[20], instr_i[30:21], 1'b0};
-    imm_u  = {instr_i[31:12], 12'h000};
-    // S-type immediate: split between bits [31:25] and [11:7] for store instructions.
-    imm_s  = {{20{instr_i[31]}}, instr_i[31:25], instr_i[11:7]};
+    decoded_r_s = decode_r(instr_i);
+    decoded_i_s = decode_i(instr_i);
+    decoded_s_s = decode_s(instr_i);
+    decoded_b_s = decode_b(instr_i);
+    decoded_u_s = decode_u(instr_i);
+    decoded_j_s = decode_j(instr_i);
+    opcode = decoded_r_s[RISCV_FIELD_OPCODE][6:0];
+    funct3 = decoded_r_s[RISCV_FIELD_FUNCT3][2:0];
+    funct7 = decoded_r_s[RISCV_FIELD_FUNCT7][6:0];
+    imm_i = decoded_i_s[RISCV_FIELD_IMM];
+    imm_b = decoded_b_s[RISCV_FIELD_IMM];
+    imm_j = decoded_j_s[RISCV_FIELD_IMM];
+    imm_u = decoded_u_s[RISCV_FIELD_IMM];
+    imm_s = decoded_s_s[RISCV_FIELD_IMM];
 
     // Safe defaults: no writeback and no exception.
     wb_valid_d      = 1'b1;
-    wb_rd_d         = instr_i[11:7];
+    wb_rd_d         = decoded_r_s[RISCV_FIELD_RD][4:0];
     wb_data_d       = 32'h0000_0000;
     wb_we_d         = 1'b0;
     pc_redirect_valid_d = 1'b0;
@@ -285,9 +232,9 @@ module riscv_id_ex_stage (
 
     // Minimal RV32I subset for the initial bring-up.
     unique case (opcode)
-      7'b0010011: begin // OP-IMM (I-type ALU immediate)
+      `RISCV_OPCODE_OP_IMM: begin // OP-IMM (I-type ALU immediate)
         unique case (funct3)
-          3'b000: begin // ADDI
+          `RISCV_FUNCT3_ADD_SUB: begin // ADDI
             addsub_enable = 1'b1;
             addsub_sub    = 1'b0;
             addsub_op_a   = rs1_data_i;
@@ -295,65 +242,65 @@ module riscv_id_ex_stage (
             wb_we_d   = 1'b1;
             wb_data_d = addsub_result;
           end
-          3'b010: begin // SLTI
+          `RISCV_FUNCT3_SLT: begin // SLTI
             compare_enable   = 1'b1;
             compare_unsigned = 1'b0;
             compare_op_b     = imm_i;
             wb_we_d   = 1'b1;
             wb_data_d = compare_result;
           end
-          3'b011: begin // SLTIU
+          `RISCV_FUNCT3_SLTU: begin // SLTIU
             compare_enable   = 1'b1;
             compare_unsigned = 1'b1;
             compare_op_b     = imm_i;
             wb_we_d   = 1'b1;
             wb_data_d = compare_result;
           end
-          3'b100: begin // XORI
+          `RISCV_FUNCT3_XOR: begin // XORI
             logic_enable = 1'b1;
             logic_op_sel = 2'b00;
             logic_op_b   = imm_i;
             wb_we_d   = 1'b1;
             wb_data_d = logic_result;
           end
-          3'b110: begin // ORI
+          `RISCV_FUNCT3_OR: begin // ORI
             logic_enable = 1'b1;
             logic_op_sel = 2'b01;
             logic_op_b   = imm_i;
             wb_we_d   = 1'b1;
             wb_data_d = logic_result;
           end
-          3'b111: begin // ANDI
+          `RISCV_FUNCT3_AND: begin // ANDI
             logic_enable = 1'b1;
             logic_op_sel = 2'b10;
             logic_op_b   = imm_i;
             wb_we_d   = 1'b1;
             wb_data_d = logic_result;
           end
-          3'b001: begin // SLLI
-            if (funct7 == 7'b0000000) begin
+          `RISCV_FUNCT3_SLL: begin // SLLI
+            if (funct7 == `RISCV_FUNCT7_BASE) begin
               shift_enable = 1'b1;
               shift_left   = 1'b1;
-              shift_shamt  = instr_i[24:20];
+              shift_shamt  = decoded_r_s[RISCV_FIELD_RS2][4:0];
               wb_we_d   = 1'b1;
               wb_data_d = shift_result;
             end else begin
               illegal_instr_d = 1'b1;
             end
           end
-          3'b101: begin
-            if (funct7 == 7'b0000000) begin // SRLI
+          `RISCV_FUNCT3_SHIFT_RIGHT: begin
+            if (funct7 == `RISCV_FUNCT7_BASE) begin // SRLI
               shift_enable     = 1'b1;
               shift_left       = 1'b0;
               shift_arithmetic = 1'b0;
-              shift_shamt      = instr_i[24:20];
+              shift_shamt      = decoded_r_s[RISCV_FIELD_RS2][4:0];
               wb_we_d   = 1'b1;
               wb_data_d = shift_result;
-            end else if (funct7 == 7'b0100000) begin // SRAI
+            end else if (funct7 == `RISCV_FUNCT7_SUB_SRA) begin // SRAI
               shift_enable     = 1'b1;
               shift_left       = 1'b0;
               shift_arithmetic = 1'b1;
-              shift_shamt      = instr_i[24:20];
+              shift_shamt      = decoded_r_s[RISCV_FIELD_RS2][4:0];
               wb_we_d   = 1'b1;
               wb_data_d = shift_result;
             end else begin
@@ -366,9 +313,9 @@ module riscv_id_ex_stage (
         endcase
       end
 
-      7'b0110011: begin // OP (R-type ALU register-register)
+      `RISCV_OPCODE_OP: begin // OP (R-type ALU register-register)
         unique case ({funct7, funct3})
-          10'b0000000_000: begin // ADD
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_ADD_SUB}: begin // ADD
             addsub_enable = 1'b1;
             addsub_sub    = 1'b0;
             addsub_op_a   = rs1_data_i;
@@ -376,7 +323,7 @@ module riscv_id_ex_stage (
             wb_we_d   = 1'b1;
             wb_data_d = addsub_result;
           end
-          10'b0100000_000: begin // SUB
+          {`RISCV_FUNCT7_SUB_SRA, `RISCV_FUNCT3_ADD_SUB}: begin // SUB
             addsub_enable = 1'b1;
             addsub_sub    = 1'b1;
             addsub_op_a   = rs1_data_i;
@@ -384,51 +331,51 @@ module riscv_id_ex_stage (
             wb_we_d   = 1'b1;
             wb_data_d = addsub_result;
           end
-          10'b0000000_001: begin // SLL
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SLL}: begin // SLL
             shift_enable = 1'b1;
             shift_left   = 1'b1;
             wb_we_d   = 1'b1;
             wb_data_d = shift_result;
           end
-          10'b0000000_010: begin // SLT
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SLT}: begin // SLT
             compare_enable   = 1'b1;
             compare_unsigned = 1'b0;
             wb_we_d   = 1'b1;
             wb_data_d = compare_result;
           end
-          10'b0000000_011: begin // SLTU
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SLTU}: begin // SLTU
             compare_enable   = 1'b1;
             compare_unsigned = 1'b1;
             wb_we_d   = 1'b1;
             wb_data_d = compare_result;
           end
-          10'b0000000_100: begin // XOR
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_XOR}: begin // XOR
             logic_enable = 1'b1;
             logic_op_sel = 2'b00;
             wb_we_d   = 1'b1;
             wb_data_d = logic_result;
           end
-          10'b0000000_101: begin // SRL
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SHIFT_RIGHT}: begin // SRL
             shift_enable     = 1'b1;
             shift_left       = 1'b0;
             shift_arithmetic = 1'b0;
             wb_we_d   = 1'b1;
             wb_data_d = shift_result;
           end
-          10'b0100000_101: begin // SRA
+          {`RISCV_FUNCT7_SUB_SRA, `RISCV_FUNCT3_SHIFT_RIGHT}: begin // SRA
             shift_enable     = 1'b1;
             shift_left       = 1'b0;
             shift_arithmetic = 1'b1;
             wb_we_d   = 1'b1;
             wb_data_d = shift_result;
           end
-          10'b0000000_110: begin // OR
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_OR}: begin // OR
             logic_enable = 1'b1;
             logic_op_sel = 2'b01;
             wb_we_d   = 1'b1;
             wb_data_d = logic_result;
           end
-          10'b0000000_111: begin // AND
+          {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_AND}: begin // AND
             logic_enable = 1'b1;
             logic_op_sel = 2'b10;
             wb_we_d   = 1'b1;
@@ -440,12 +387,12 @@ module riscv_id_ex_stage (
         endcase
       end
 
-      7'b0110111: begin // LUI (U-type, load upper immediate)
+      `RISCV_OPCODE_LUI: begin // LUI (U-type, load upper immediate)
         wb_we_d   = 1'b1;
         wb_data_d = imm_u;
       end
 
-      7'b0010111: begin // AUIPC (U-type, PC-relative)
+      `RISCV_OPCODE_AUIPC: begin // AUIPC (U-type, PC-relative)
         addsub_enable = 1'b1;
         addsub_sub    = 1'b0;
         addsub_op_a   = pc_i;
@@ -454,7 +401,7 @@ module riscv_id_ex_stage (
         wb_data_d = addsub_result;
       end
 
-      7'b1101111: begin // JAL (J-type)
+      `RISCV_OPCODE_JAL: begin // JAL (J-type)
         addsub_enable = 1'b1;
         addsub_sub    = 1'b0;
         addsub_op_a   = pc_i;
@@ -470,8 +417,8 @@ module riscv_id_ex_stage (
         pc_redirect_addr_d  = pcadd_result;
       end
 
-      7'b1100111: begin // JALR (I-type)
-        if (funct3 == 3'b000) begin
+      `RISCV_OPCODE_JALR: begin // JALR (I-type)
+        if (funct3 == `RISCV_FUNCT3_JALR) begin
           addsub_enable = 1'b1;
           addsub_sub    = 1'b0;
           addsub_op_a   = pc_i;
@@ -490,9 +437,9 @@ module riscv_id_ex_stage (
         end
       end
 
-      7'b1100011: begin // BRANCH (B-type)
+      `RISCV_OPCODE_BRANCH: begin // BRANCH (B-type)
         unique case (funct3)
-          3'b000: begin // BEQ
+          `RISCV_FUNCT3_BEQ: begin // BEQ
             if (rs1_data_i == rs2_data_i) begin
               pcadd_enable  = 1'b1;
               pcadd_op_a    = pc_i;
@@ -501,7 +448,7 @@ module riscv_id_ex_stage (
               pc_redirect_addr_d  = pcadd_result;
             end
           end
-          3'b001: begin // BNE
+          `RISCV_FUNCT3_BNE: begin // BNE
             if (rs1_data_i != rs2_data_i) begin
               pcadd_enable  = 1'b1;
               pcadd_op_a    = pc_i;
@@ -510,7 +457,7 @@ module riscv_id_ex_stage (
               pc_redirect_addr_d  = pcadd_result;
             end
           end
-          3'b100: begin // BLT
+          `RISCV_FUNCT3_BLT: begin // BLT
             if ($signed(rs1_data_i) < $signed(rs2_data_i)) begin
               pcadd_enable  = 1'b1;
               pcadd_op_a    = pc_i;
@@ -519,7 +466,7 @@ module riscv_id_ex_stage (
               pc_redirect_addr_d  = pcadd_result;
             end
           end
-          3'b101: begin // BGE
+          `RISCV_FUNCT3_BGE: begin // BGE
             if ($signed(rs1_data_i) >= $signed(rs2_data_i)) begin
               pcadd_enable  = 1'b1;
               pcadd_op_a    = pc_i;
@@ -528,7 +475,7 @@ module riscv_id_ex_stage (
               pc_redirect_addr_d  = pcadd_result;
             end
           end
-          3'b110: begin // BLTU
+          `RISCV_FUNCT3_BLTU: begin // BLTU
             if (rs1_data_i < rs2_data_i) begin
               pcadd_enable  = 1'b1;
               pcadd_op_a    = pc_i;
@@ -537,7 +484,7 @@ module riscv_id_ex_stage (
               pc_redirect_addr_d  = pcadd_result;
             end
           end
-          3'b111: begin // BGEU
+          `RISCV_FUNCT3_BGEU: begin // BGEU
             if (rs1_data_i >= rs2_data_i) begin
               pcadd_enable  = 1'b1;
               pcadd_op_a    = pc_i;
@@ -552,7 +499,7 @@ module riscv_id_ex_stage (
         endcase
       end
 
-      7'b0000011: begin // LOAD (I-type)
+      `RISCV_OPCODE_LOAD: begin // LOAD (I-type)
         // All load instructions use rs1 + imm for address generation.
         addsub_enable = 1'b1;
         addsub_sub    = 1'b0;
@@ -566,27 +513,27 @@ module riscv_id_ex_stage (
 
         // Load result will be written by WB stage when data returns from memory.
         load_valid_d  = 1'b1;         // Indicate load operation is valid.
-        load_rd_d     = instr_i[11:7]; // Destination register for load data.
+        load_rd_d     = decoded_r_s[RISCV_FIELD_RD][4:0]; // Load destination.
         wb_we_d       = 1'b0;         // Do not write directly (data not available yet).
 
         unique case (funct3)
-          3'b000: begin // LB (load byte, sign-extend)
+          `RISCV_FUNCT3_LB: begin // LB (load byte, sign-extend)
             mem_width_d   = 2'b00;
             mem_sign_ext_d = 1'b1;
           end
-          3'b001: begin // LH (load halfword, sign-extend)
+          `RISCV_FUNCT3_LH: begin // LH (load halfword, sign-extend)
             mem_width_d   = 2'b01;
             mem_sign_ext_d = 1'b1;
           end
-          3'b010: begin // LW (load word)
+          `RISCV_FUNCT3_LW: begin // LW (load word)
             mem_width_d   = 2'b10;
             mem_sign_ext_d = 1'b0;
           end
-          3'b100: begin // LBU (load byte, zero-extend)
+          `RISCV_FUNCT3_LBU: begin // LBU (load byte, zero-extend)
             mem_width_d   = 2'b00;
             mem_sign_ext_d = 1'b0;
           end
-          3'b101: begin // LHU (load halfword, zero-extend)
+          `RISCV_FUNCT3_LHU: begin // LHU (load halfword, zero-extend)
             mem_width_d   = 2'b01;
             mem_sign_ext_d = 1'b0;
           end
@@ -598,7 +545,7 @@ module riscv_id_ex_stage (
         endcase
       end
 
-      7'b0100011: begin // STORE (S-type)
+      `RISCV_OPCODE_STORE: begin // STORE (S-type)
         // All store instructions use rs1 + imm for address generation.
         addsub_enable = 1'b1;
         addsub_sub    = 1'b0;
@@ -612,13 +559,13 @@ module riscv_id_ex_stage (
         wb_we_d       = 1'b0;         // Store does not write to rd.
 
         unique case (funct3)
-          3'b000: begin // SB (store byte)
+          `RISCV_FUNCT3_SB: begin // SB (store byte)
             mem_width_d = 2'b00;
           end
-          3'b001: begin // SH (store halfword)
+          `RISCV_FUNCT3_SH: begin // SH (store halfword)
             mem_width_d = 2'b01;
           end
-          3'b010: begin // SW (store word)
+          `RISCV_FUNCT3_SW: begin // SW (store word)
             mem_width_d = 2'b10;
           end
           default: begin

@@ -142,6 +142,8 @@ Actual implementation status in the current RTL:
 v1 implementation notes:
 - Every instruction not implemented in the current RTL generates `illegal instruction`.
 - Assembler pseudo-instructions (e.g., li, mv, nop, j, ret) are accepted by the toolchain but expanded into supported base RV32I instructions.
+- Shared instruction encodings and field extraction are defined in `source/sv/rtl/riscv_instr_pkg.sv` and used by the in-order core and exploratory OOO RTL. The OOO implementation is not part of the v1 architecture baseline. The package provides R/I/S/B/U/J encoders, per-format decoders, and opcode/function macros. Decoder results are a seven-entry array (`opcode`, `rd`, `funct3`, `rs1`, `rs2`, `funct7`, `imm`); fields are zero-extended, while decoded immediates are sign-extended (U-type values are shifted left by 12).
+- The package is an encoding/format reference, not a feature declaration: the supported instruction subset and illegal-instruction behavior remain defined by the RTL status above. Compile the package before RTL modules that import it.
 
 ### 5.2 RISC-V instruction catalog (reference for ISA extensions)
 
@@ -376,6 +378,7 @@ Note: the previous sequence based on dedicated IMEM/DMEM is not sufficient to va
 ## 15. RTL implementation status (complete snapshot)
 
 ### 15.1 Active datapath and control
+- `riscv_instr_pkg.sv`: shared RV32I instruction-format encoders, decoders, and opcode/function macros used by the in-order core and exploratory OOO implementation.
 - `riscv_top.sv`: wrapper, I/D arbiter, and unified RAM.
 - `riscv.sv`: pipeline integration, forwarding, and interlock.
 - `riscv_if_stage.sv`: PC, IF/ID, flush, and I-cache interface.

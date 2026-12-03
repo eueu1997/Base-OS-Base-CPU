@@ -120,6 +120,8 @@ module riscv_id_ex_stage #(
   output logic [4:0]  load_rd_o            // Destination register for load data
 );
 
+  import riscv_instr_pkg::*;
+
   localparam int FUNC_UNIT_N = 8;
   localparam int ROB_SIZE = 8;
   localparam int ROB_TAG_WIDTH = $clog2(ROB_SIZE);
@@ -156,6 +158,13 @@ module riscv_id_ex_stage #(
   logic [1:0] memory_width;
   logic memory_sign_ext;
   logic [31:0] memory_wdata;
+  riscv_instr_fields_t decoded_alu_i [FU_ADD:FU_COMPARE];
+  riscv_instr_fields_t decoded_add_r;
+  riscv_instr_fields_t decoded_add_u;
+  riscv_instr_fields_t decoded_shift_r;
+  riscv_instr_fields_t decoded_bitwise_r;
+  riscv_instr_fields_t decoded_compare_r;
+  riscv_instr_fields_t decoded_load_r;
 
   tomasulo_top #(
     .FUNC_UNIT_N(FUNC_UNIT_N),
@@ -179,10 +188,19 @@ module riscv_id_ex_stage #(
 
 
 
+  // Immediate extraction for I-type, S-type, B-type, U-type, and J-type instructions
+  assign decoded_add_r = decode_r(fu_instr[FU_ADD]);
+  assign decoded_add_u = decode_u(fu_instr[FU_ADD]);
+  assign decoded_shift_r = decode_r(fu_instr[FU_SHIFT]);
+  assign decoded_bitwise_r = decode_r(fu_instr[FU_BITWISE]);
+  assign decoded_compare_r = decode_r(fu_instr[FU_COMPARE]);
+  assign decoded_load_r = decode_r(fu_instr[FU_MEMORY]);
 
   for (genvar fu_index = FU_ADD; fu_index <= FU_COMPARE; fu_index++) begin : gen_alu_feedback
-    assign alu_op_b[fu_index] = (fu_instr[fu_index][6:0] == 7'b0010011)
-      ? {{20{fu_instr[fu_index][31]}}, fu_instr[fu_index][31:20]}
+    assign decoded_alu_i[fu_index] = decode_i(fu_instr[fu_index]);
+    assign alu_op_b[fu_index] =
+      (decoded_alu_i[fu_index][RISCV_FIELD_OPCODE][6:0] == `RISCV_OPCODE_OP_IMM)
+      ? decoded_alu_i[fu_index][RISCV_FIELD_IMM]
       : fu_source2[fu_index];
     assign fu_result_dest[fu_index] = fu_dest[fu_index];
   end
@@ -190,14 +208,14 @@ module riscv_id_ex_stage #(
   always_comb begin
     add_op_a = fu_source1[FU_ADD];
     add_op_b = alu_op_b[FU_ADD];
-    case (fu_instr[FU_ADD][6:0])
-      7'b0110111: begin
+    case (decoded_add_r[RISCV_FIELD_OPCODE][6:0])
+      `RISCV_OPCODE_LUI: begin
         add_op_a = '0;
-        add_op_b = {fu_instr[FU_ADD][31:12], 12'b0};
+        add_op_b = decoded_add_u[RISCV_FIELD_IMM];
       end
-      7'b0010111: begin
+      `RISCV_OPCODE_AUIPC: begin
         add_op_a = fu_pc[FU_ADD];
-        add_op_b = {fu_instr[FU_ADD][31:12], 12'b0};
+        add_op_b = decoded_add_u[RISCV_FIELD_IMM];
       end
       default: begin
         add_op_a = fu_source1[FU_ADD];
@@ -206,10 +224,10 @@ module riscv_id_ex_stage #(
     endcase
 
     logic_op_sel = 2'b00;
-    case (fu_instr[FU_BITWISE][14:12])
-      3'b100: logic_op_sel = 2'b00;
-      3'b110: logic_op_sel = 2'b01;
-      3'b111: logic_op_sel = 2'b10;
+    case (decoded_bitwise_r[RISCV_FIELD_FUNCT3][2:0])
+      `RISCV_FUNCT3_XOR: logic_op_sel = 2'b00;
+      `RISCV_FUNCT3_OR: logic_op_sel = 2'b01;
+      `RISCV_FUNCT3_AND: logic_op_sel = 2'b10;
       default: logic_op_sel = 2'b00;
     endcase
   end
@@ -234,8 +252,8 @@ module riscv_id_ex_stage #(
 
   riscv_alu_shift u_alu_shift (
     .enable_i(rst_ni && fu_enable[FU_SHIFT]),
-    .left_i(fu_instr[FU_SHIFT][14:12] == 3'b001),
-    .arithmetic_i(fu_instr[FU_SHIFT][30]),
+    .left_i(decoded_shift_r[RISCV_FIELD_FUNCT3][2:0] == `RISCV_FUNCT3_SLL),
+    .arithmetic_i(decoded_shift_r[RISCV_FIELD_FUNCT7][5]),
     .op_a_i(fu_source1[FU_SHIFT]),
     .shamt_i(alu_op_b[FU_SHIFT][4:0]),
     .result_o(fu_result[FU_SHIFT]),
@@ -253,7 +271,7 @@ module riscv_id_ex_stage #(
 
   riscv_alu_compare u_alu_compare (
     .enable_i(rst_ni && fu_enable[FU_COMPARE]),
-    .unsigned_i(fu_instr[FU_COMPARE][14:12] == 3'b011),
+    .unsigned_i(decoded_compare_r[RISCV_FIELD_FUNCT3][2:0] == `RISCV_FUNCT3_SLTU),
     .op_a_i(fu_source1[FU_COMPARE]),
     .op_b_i(alu_op_b[FU_COMPARE]),
     .result_o(fu_result[FU_COMPARE]),
@@ -320,6 +338,6 @@ module riscv_id_ex_stage #(
                                fu_result_valid[FU_JUMP] ? jump_target : '0;
   assign memory_req = fu_result_valid[FU_MEMORY];
   assign load_valid_o = memory_req && !memory_store;
-  assign load_rd_o = load_valid_o ? fu_instr[FU_MEMORY][11:7] : 5'b0;
+  assign load_rd_o = load_valid_o ? decoded_load_r[RISCV_FIELD_RD][4:0] : 5'b0;
 
 endmodule

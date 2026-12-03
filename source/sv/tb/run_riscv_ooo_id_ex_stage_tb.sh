@@ -17,6 +17,7 @@ verilator \
   -Wno-fatal \
   --top-module riscv_ooo_id_ex_stage_tb \
   --Mdir "$BUILD_DIR" \
+  "$SCRIPT_DIR/../rtl/riscv_instr_pkg.sv" \
   "$SCRIPT_DIR/riscv_ooo_id_ex_stage_tb.sv" \
   "$RTL_DIR/riscv_id_ex_stage.sv" \
   "$RTL_DIR/tomasulo_top.sv" \
