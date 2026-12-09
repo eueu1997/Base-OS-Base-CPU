@@ -16,7 +16,7 @@ module riscv_top_tb;
   localparam time CLK_PERIOD = 10ns;
   localparam int  IMEM_WORDS = 1024;
   // Update this path if your simulator working directory differs.
-  localparam string IMEM_HEX_FILE = "/home/spt9pad/sv-training/nodm/default/units/ressa2/source/sv/rtl/imem_hex_file.hex";
+  localparam string IMEM_HEX_FILE = "source/sv/rtl/InOrderExecution/imem_hex_file.hex";
 
   logic clk;
   logic rst_n;
@@ -31,6 +31,7 @@ module riscv_top_tb;
   ) u_dut (
     .clk_i           (clk),
     .rst_ni          (rst_n),
+    .en_i            (1'b1),
     .illegal_instr_o (illegal_instr)
   );
 
@@ -51,7 +52,7 @@ module riscv_top_tb;
   task automatic check_reg(input int idx, input logic [31:0] expected);
     logic [31:0] actual;
     begin
-      actual = u_dut.u_riscv.u_regfile.rf_q[idx];
+      actual = u_dut.gen_inorder_core.u_core.u_regfile.rf_q[idx];
       if (actual !== expected) begin
         $display("[TB][ERROR] x%0d mismatch: expected=0x%08h actual=0x%08h", idx, expected, actual);
         error_count++;
@@ -65,7 +66,12 @@ module riscv_top_tb;
   task automatic check_dmem(input int addr, input logic [31:0] expected);
     logic [31:0] actual;
     begin
-      actual = u_dut.u_riscv.u_wb_stage.u_dmem.dmem[addr >> 2];  // Convert byte addr to word addr
+      case (addr[4:2])
+        3'd0: actual = u_dut.u_memory_subsystem.u_dcache_ctrl.u_cache.g_cache_set[0].u_cache_set.way0.data_s[31:0];
+        3'd1: actual = u_dut.u_memory_subsystem.u_dcache_ctrl.u_cache.g_cache_set[1].u_cache_set.way0.data_s[31:0];
+        3'd2: actual = u_dut.u_memory_subsystem.u_dcache_ctrl.u_cache.g_cache_set[2].u_cache_set.way0.data_s[31:0];
+        default: actual = '0;
+      endcase
       if (actual !== expected) begin
         $display("[TB][ERROR] DMEM[0x%03h] mismatch: expected=0x%08h actual=0x%08h", addr, expected, actual);
         error_count++;

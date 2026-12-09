@@ -8,8 +8,7 @@
 // Functionality
 // - Connects Tomasulo dispatch/result buses to eight functional-unit slots.
 // - Slots 0..4 implement ADD, SUB, SHIFT, BITWISE and COMPARE respectively.
-// - Slots 5..7 are combinational BRANCH/JUMP units and a byte-addressable
-//   behavioral memory model.
+// - Slots 5..7 are BRANCH/JUMP units and a cache-backed memory functional unit.
 // - ALU control uses the instruction and PC dispatched with each RS operand pair.
 // - Existing Tomasulo issue/retirement limitations are not repaired here.
 //
@@ -97,15 +96,11 @@
 //   behavioral memory on the clock edge.
 // - Taken branches and jumps drive the IF redirect interface. This model has
 //   no speculative recovery for younger instructions already in flight.
-// - Loads and stores use the bounded behavioral memory model configured by
-//   MEMORY_BASE_ADDR/MEMORY_BYTES; out-of-range operations report illegal.
+// - Loads and stores use the shared data-cache request/response interface.
 // - valid_i/hold_i are reserved and not connected to Tomasulo.
 // - Tomasulo still lacks issue-valid/backpressure and flush support.
 // -----------------------------------------------------------------------------
-module riscv_id_ex_stage #(
-  parameter int MEMORY_BYTES = 4096,
-  parameter logic [31:0] MEMORY_BASE_ADDR = 32'h0000_0000
-) (
+module riscv_id_ex_stage (
   input  logic        clk_i,
   input  logic        rst_ni,
   input  logic        valid_i,
@@ -117,7 +112,8 @@ module riscv_id_ex_stage #(
   output logic [31:0] pc_redirect_addr_o,
   output logic        illegal_instr_o,
   output logic        load_valid_o,        // Load operation valid (data pending from memory)
-  output logic [4:0]  load_rd_o            // Destination register for load data
+  output logic [4:0]  load_rd_o,           // Destination register for load data
+  riscv_cache_if.core d_cache_if
 );
 
   import riscv_instr_pkg::*;
@@ -140,6 +136,7 @@ module riscv_id_ex_stage #(
   logic [FUNC_UNIT_N-1:0][31:0] fu_pc;
   logic [FUNC_UNIT_N-1:0][ROB_TAG_WIDTH-1:0] fu_dest;
   logic [FUNC_UNIT_N-1:0] fu_enable;
+  logic [FUNC_UNIT_N-1:0] fu_ready;
   logic [FUNC_UNIT_N-1:0][31:0] fu_result;
   logic [FUNC_UNIT_N-1:0][ROB_TAG_WIDTH-1:0] fu_result_dest;
   logic [FUNC_UNIT_N-1:0] fu_result_valid;
@@ -152,12 +149,9 @@ module riscv_id_ex_stage #(
   logic branch_taken;
   logic [31:0] branch_target;
   logic [31:0] jump_target;
-  logic memory_req;
-  logic [31:0] memory_addr;
-  logic memory_store;
-  logic [1:0] memory_width;
-  logic memory_sign_ext;
-  logic [31:0] memory_wdata;
+  logic memory_fu_busy;
+  logic memory_load_pending;
+  logic [4:0] memory_load_rd;
   riscv_instr_fields_t decoded_alu_i [FU_ADD:FU_COMPARE];
   riscv_instr_fields_t decoded_add_r;
   riscv_instr_fields_t decoded_add_u;
@@ -174,6 +168,8 @@ module riscv_id_ex_stage #(
     .rst_i(rst_ni),
     .instr_i(instr_i),
     .pc_i(pc_i),
+    .issue_valid_i(valid_i),
+    .fu_ready_i(fu_ready),
     .source_value1_to_fu_o(fu_source1),
     .source_value2_to_fu_o(fu_source2),
     .destination_o(fu_dest),
@@ -307,27 +303,26 @@ module riscv_id_ex_stage #(
     .illegal_instr_o(model_illegal[FU_JUMP])
   );
 
+  assign fu_ready = {1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, ~memory_fu_busy};
+
   riscv_fu_memory #(
-    .ROB_TAG_WIDTH(ROB_TAG_WIDTH),
-    .MEMORY_BYTES(MEMORY_BYTES),
-    .MEMORY_BASE_ADDR(MEMORY_BASE_ADDR)
+    .ROB_TAG_WIDTH(ROB_TAG_WIDTH)
   ) u_fu_memory (
     .clk_i(clk_i),
+    .rst_ni(rst_ni),
     .enable_i(rst_ni && fu_enable[FU_MEMORY]),
     .instr_i(fu_instr[FU_MEMORY]),
-    .pc_i(fu_pc[FU_MEMORY]),
     .op_a_i(fu_source1[FU_MEMORY]),
     .op_b_i(fu_source2[FU_MEMORY]),
     .dest_i(fu_dest[FU_MEMORY]),
     .result_o(fu_result[FU_MEMORY]),
     .dest_o(fu_result_dest[FU_MEMORY]),
     .valid_o(fu_result_valid[FU_MEMORY]),
-    .addr_o(memory_addr),
-    .store_o(memory_store),
-    .width_o(memory_width),
-    .sign_ext_o(memory_sign_ext),
-    .wdata_o(memory_wdata),
-    .illegal_instr_o(model_illegal[FU_MEMORY])
+    .busy_o(memory_fu_busy),
+    .load_pending_o(memory_load_pending),
+    .load_rd_o(memory_load_rd),
+    .illegal_instr_o(model_illegal[FU_MEMORY]),
+    .cache_if(d_cache_if)
   );
 
   assign illegal_instr_o = decode_illegal || (|model_illegal);
@@ -336,8 +331,7 @@ module riscv_id_ex_stage #(
   assign pc_redirect_addr_o = !rst_ni ? '0 :
                                branch_taken ? branch_target :
                                fu_result_valid[FU_JUMP] ? jump_target : '0;
-  assign memory_req = fu_result_valid[FU_MEMORY];
-  assign load_valid_o = memory_req && !memory_store;
-  assign load_rd_o = load_valid_o ? decoded_load_r[RISCV_FIELD_RD][4:0] : 5'b0;
+  assign load_valid_o = memory_load_pending;
+  assign load_rd_o = memory_load_rd;
 
 endmodule

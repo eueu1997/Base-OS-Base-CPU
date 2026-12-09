@@ -110,7 +110,7 @@ xrun -64bit -sv -access +rwc -top riscv_ooo_id_ex_stage_tb \
   source/sv/rtl/OOOExecution/tomasulo_ROB.sv \
   source/sv/rtl/OOOExecution/tomasulo_RS.sv \
   source/sv/rtl/OOOExecution/tomasulo_top.sv \
-  source/sv/rtl/InOrderExecution/riscv_alu_*.sv \
+  source/sv/rtl/common/riscv_alu_*.sv \
   source/sv/rtl/OOOExecution/riscv_fu_*.sv \
   source/sv/rtl/OOOExecution/riscv_id_ex_stage.sv \
   source/sv/tb/riscv_ooo_id_ex_stage_tb.sv

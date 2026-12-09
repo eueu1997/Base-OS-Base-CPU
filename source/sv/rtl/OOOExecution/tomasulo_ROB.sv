@@ -7,6 +7,7 @@ module tomasulo_ROB #
     input logic                           rst_i,
     // Issuing register destination
     input logic [4:0]                     reg_dest_i,
+    input logic                           issue_valid_i,
     // Position in ROB of issued instruction
     output logic [$clog2(ROB_SIZE)-1 : 0] rob_pos_o,
     // Data to commit from ROB to RF
@@ -54,7 +55,7 @@ module tomasulo_ROB #
       commit_rob_s <= '0;
       last_p_s <= '0;
     end else begin
-      if(!rob_full_s) begin // If ROB is full, we cannot accept new instruction
+      if(issue_valid_i && !rob_full_s) begin // If ROB is full, we cannot accept new instruction
         dest_rob_s[last_p_s] <= reg_dest_i;
         commit_rob_s[last_p_s] <= 1'b0;
         last_p_s <= last_p_s + 1 ;

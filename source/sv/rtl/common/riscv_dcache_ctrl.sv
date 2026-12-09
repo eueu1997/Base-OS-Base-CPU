@@ -13,10 +13,8 @@
 //   byte/halfword support: this controller performs the width/sign
 //   extension for loads, and a read-modify-write sequence for partial
 //   stores (sb/sh), so lb/lh/lw/lbu/lhu/sb/sh/sw all keep working.
-// - Drives a read/write AHB-Lite master port to service the cache's
-//   RAM_read_*/RAM_wr_* handshake (line refill on a read miss, write-back
-//   of an evicted dirty line), reusing the same style of AHB master FSM as
-//   riscv_icache (registered HADDR/HTRANS held stable through wait states).
+// - Drives an AHB-Lite master interface to service cache refills and
+//   dirty-line write-backs, holding the address phase through wait states.
 //
 // Integration Notes
 // - set_associative_cache exposes no explicit "operation done" signal: an
@@ -29,13 +27,8 @@
 // - stall_o freezes the calling stage's own output registers (ID/EX) for
 //   the whole access, so load_valid/load_rd stay correctly paired with the
 //   in-flight instruction until WB consumes the result. Because that
-//   freeze/unfreeze is itself a registered effect (one cycle to take
-//   effect), simply dropping stall_o the instant the access settles would
-//   let dcache_ctrl observe a stale, not-yet-updated req_i and either
-//   re-dispatch the same finished transaction forever (livelock) or race
-//   with ID/EX's register update. Two extra fixed "handoff" states
-//   (ST_DONE_A/ST_DONE_B, see the FSM comment below) close this gap at the
-//   cost of a couple of extra cycles per access.
+//   freeze/unfreeze is registered, so the controller waits for the producer
+//   to withdraw a completed request before accepting another transaction.
 // - Known simplification: a line fetched to service a read miss is NOT
 //   written back into the cache array (no write-allocate-on-load-miss).
 //   The returned load value is always correct (taken directly from the
@@ -56,27 +49,9 @@ module riscv_dcache_ctrl #(
   input  logic        clk_i,
   input  logic        rst_ni,
 
-  // Core-side memory interface (mirrors riscv_dmem's port list).
-  input  logic        req_i,
-  input  logic [31:0] addr_i,
-  input  logic        we_i,
-  input  logic [1:0]  width_i,
-  input  logic        sign_ext_i,
-  input  logic [31:0] wdata_i,
-  output logic [31:0] rdata_o,
-  output logic        rvalid_o,
+  riscv_cache_if.cache cache_if,
   output logic        stall_o,
-
-  // Read/write AHB-Lite master port toward the system bus (line refill and
-  // dirty-line write-back path).
-  output logic [31:0] ahb_haddr_o,
-  output logic [1:0]  ahb_htrans_o,
-  output logic        ahb_hwrite_o,
-  output logic [2:0]  ahb_hsize_o,
-  output logic [LINE_LENGTH-1:0] ahb_hwdata_o,
-  input  logic [LINE_LENGTH-1:0] ahb_hrdata_i,
-  input  logic        ahb_hready_i,
-  input  logic        ahb_hresp_i
+  riscv_ahb_if.master ahb_if
 );
 
   // AHB-Lite HTRANS/HSIZE encodings (see riscv_icache for the same subset).
@@ -150,10 +125,10 @@ module riscv_dcache_ctrl #(
   logic [31:0] ahb_hwdata_word_q;
   logic        ahb_busy_q;
 
-  assign ahb_haddr_o  = ahb_haddr_q;
-  assign ahb_htrans_o = ahb_htrans_q;
-  assign ahb_hwrite_o = ahb_hwrite_q;
-  assign ahb_hsize_o  = HSIZE_LINE;
+  assign ahb_if.ahb_haddr_o  = ahb_haddr_q;
+  assign ahb_if.ahb_htrans_o = ahb_htrans_q;
+  assign ahb_if.ahb_hwrite_o = ahb_hwrite_q;
+  assign ahb_if.ahb_hsize_o  = HSIZE_LINE;
 
   function automatic logic [31:0] select_line_word(
     input logic [LINE_LENGTH-1:0] line_data,
@@ -162,7 +137,7 @@ module riscv_dcache_ctrl #(
     logic [31:0] result;
     int          idx;
     begin
-      idx = addr[$clog2(LINE_WORDS)+1:2];
+      idx = int'(addr[$clog2(LINE_WORDS)+1:2]);
       result = line_data[(idx+1)*32-1 -: 32];
       select_line_word = result;
     end
@@ -176,19 +151,19 @@ module riscv_dcache_ctrl #(
     int                     idx;
     begin
       result = '0;
-      idx = addr[$clog2(LINE_WORDS)+1:2];
+      idx = int'(addr[$clog2(LINE_WORDS)+1:2]);
       result[(idx+1)*32-1 -: 32] = word_data;
       place_line_word = result;
     end
   endfunction
 
-  assign ahb_hwdata_o  = place_line_word(ahb_hwdata_word_q, ahb_haddr_q);
-  assign ahb_rdata_word = select_line_word(ahb_hrdata_i, ahb_haddr_q);
+  assign ahb_if.ahb_hwdata_o = place_line_word(ahb_hwdata_word_q, ahb_haddr_q);
+  assign ahb_rdata_word = select_line_word(ahb_if.ahb_hrdata_i, ahb_haddr_q);
 
   // Acks are combinational so they land in the same cycle as ahb_hready_i,
   // matching the cycle in which the cache samples RAM_data_i/RAM_read_ack_i.
-  assign ram_rd_ack = ahb_busy_q & ahb_hready_i & ~ahb_hwrite_q;
-  assign ram_wr_ack = ahb_busy_q & ahb_hready_i &  ahb_hwrite_q;
+  assign ram_rd_ack = ahb_busy_q & ahb_if.ahb_hready_i & ~ahb_hwrite_q;
+  assign ram_wr_ack = ahb_busy_q & ahb_if.ahb_hready_i &  ahb_hwrite_q;
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
@@ -212,13 +187,13 @@ module riscv_dcache_ctrl #(
       end else begin
         ahb_htrans_q <= HTRANS_IDLE;
       end
-    end else if (ahb_hready_i) begin
+    end else if (ahb_if.ahb_hready_i) begin
       // Data phase completes this cycle (ack pulses combinationally above);
       // go back to idle and wait for the next RAM request, if any.
       ahb_busy_q   <= 1'b0;
       ahb_htrans_q <= HTRANS_IDLE;
     end
-    // else: wait state (ahb_hready_i == 0): HADDR/HTRANS/HWRITE/HWDATA held
+    // else: wait state (HREADY == 0): HADDR/HTRANS/HWRITE/HWDATA held
     // stable by simply not being reassigned.
   end
 
@@ -290,30 +265,16 @@ module riscv_dcache_ctrl #(
   // read-modify-write partial stores, waiting for RAM quiescence between
   // phases (see header note on why a fixed "done" signal is not available).
   //
-  // ST_DONE_A / ST_DONE_B ("handoff buffer" cycles) -- why they exist:
-  // req_i/addr_i/we_i/... are driven by the ID/EX stage's OWN output
-  // registers, which this controller's stall_o holds frozen for the whole
-  // access (so load_valid/rd stay correctly associated with the in-flight
-  // instruction until WB consumes them). Freezing is a registered effect:
-  // ID/EX only produces a fresh req_i one full cycle after stall_o first
-  // drops. If ST_IDLE re-checked req_i immediately when the access settles,
-  // it would still see the OLD (stale) request and re-dispatch the exact
-  // same, already-completed transaction forever (a livelock), or -- if
-  // stall_o dropped even one cycle earlier -- ID/EX could overwrite its
-  // registers before WB samples them (data corruption). ST_DONE_A keeps
-  // stall_o asserted for the settle/rvalid_o cycle itself; ST_DONE_B drops
-  // stall_o (letting ID/EX unfreeze) while dcache_ctrl itself still refuses
-  // to look at req_i; by the time ST_IDLE is reached, req_i is guaranteed
-  // fresh. Cost: a few extra fixed-latency cycles per access, traded for a
-  // provably correct, simple handshake with no assumptions on cache timing.
+  // The controller supports both a pipeline-held request and a ready/valid
+  // producer that withdraws its request immediately after acceptance.
   // -----------------------------------------------------------------------
   typedef enum logic [2:0] {
     ST_IDLE,
     ST_LOAD,
     ST_RMW_READ,
     ST_STORE,
-    ST_DONE_A,
-    ST_DONE_B
+    ST_RESP,
+    ST_WAIT_DROP
   } dc_state_e;
 
   dc_state_e   dc_state_q;
@@ -324,6 +285,14 @@ module riscv_dcache_ctrl #(
   logic [1:0]  quiet_cnt_q;
   logic        miss_occurred_q;
   logic [31:0] refill_word_q;   // word captured directly from the AHB read data phase
+  logic [31:0] response_data_q;
+  logic        req_dropped_q;
+
+  assign cache_if.req_ready = (dc_state_q == ST_IDLE);
+  assign cache_if.resp_valid = (dc_state_q == ST_RESP);
+  assign cache_if.resp_rdata = response_data_q;
+  assign cache_if.resp_error = 1'b0;
+  assign cache_if.stall = stall_o;
 
   // Drive the cache from the currently active phase.
   always_comb begin
@@ -341,7 +310,7 @@ module riscv_dcache_ctrl #(
         dc_en = 1'b1;
         dc_we = 1'b1;
       end
-      default: begin // ST_IDLE, ST_DONE_A, ST_DONE_B: nothing to drive into the cache
+      default: begin // No cache access is active in these controller states.
       end
     endcase
   end
@@ -356,10 +325,11 @@ module riscv_dcache_ctrl #(
       quiet_cnt_q     <= 2'd0;
       miss_occurred_q <= 1'b0;
       refill_word_q   <= 32'h0000_0000;
-      rdata_o         <= 32'h0000_0000;
-      rvalid_o        <= 1'b0;
+      response_data_q <= 32'h0000_0000;
+      req_dropped_q   <= 1'b0;
     end else begin
-      rvalid_o <= 1'b0; // default: 1-cycle completion pulse
+      if ((dc_state_q != ST_IDLE) && !cache_if.req_valid)
+        req_dropped_q <= 1'b1;
 
       // Capture the AHB read data the instant it is acked, regardless of
       // which phase is active (harmless when not on a read phase).
@@ -371,13 +341,14 @@ module riscv_dcache_ctrl #(
         ST_IDLE: begin
           quiet_cnt_q     <= 2'd0;
           miss_occurred_q <= 1'b0;
-          if (req_i) begin
-            req_addr_q     <= addr_i;
-            req_width_q    <= width_i;
-            req_sign_ext_q <= sign_ext_i;
-            if (we_i) begin
-              store_wdata_q <= wdata_i;
-              dc_state_q    <= (width_i == WIDTH_WORD) ? ST_STORE : ST_RMW_READ;
+          if (cache_if.req_valid & cache_if.req_ready) begin
+            req_addr_q     <= cache_if.req_addr;
+            req_width_q    <= cache_if.req_width;
+            req_sign_ext_q <= cache_if.req_sign_ext;
+            req_dropped_q  <= 1'b0;
+            if (cache_if.req_write) begin
+              store_wdata_q <= cache_if.req_wdata;
+              dc_state_q    <= (cache_if.req_width == WIDTH_WORD) ? ST_STORE : ST_RMW_READ;
             end else begin
               dc_state_q <= ST_LOAD;
             end
@@ -391,10 +362,9 @@ module riscv_dcache_ctrl #(
           end else if (quiet_cnt_q != 2'd2) begin
             quiet_cnt_q <= quiet_cnt_q + 2'd1;
           end else begin
-            rdata_o    <= extract_width(miss_occurred_q ? refill_word_q : dc_rdata,
-                                         req_width_q, req_sign_ext_q, req_addr_q[1:0]);
-            rvalid_o   <= 1'b1;
-            dc_state_q <= ST_DONE_A;
+            response_data_q <= extract_width(miss_occurred_q ? refill_word_q : dc_rdata,
+                                             req_width_q, req_sign_ext_q, req_addr_q[1:0]);
+            dc_state_q <= ST_RESP;
           end
         end
 
@@ -419,25 +389,19 @@ module riscv_dcache_ctrl #(
           end else if (quiet_cnt_q != 2'd2) begin
             quiet_cnt_q <= quiet_cnt_q + 2'd1;
           end else begin
-            rvalid_o   <= 1'b1;
-            dc_state_q <= ST_DONE_A;
+            response_data_q <= '0;
+            dc_state_q <= ST_RESP;
           end
         end
 
-        ST_DONE_A: begin
-          // rvalid_o/rdata_o were valid during the previous cycle's settle;
-          // WB has now had a chance to sample them while ID/EX was still
-          // frozen. Move to the second handoff cycle (stall_o already low
-          // from here on, see assign below) without touching req_i yet.
-          dc_state_q <= ST_DONE_B;
+        ST_RESP: begin
+          if (cache_if.resp_ready)
+            dc_state_q <= req_dropped_q ? ST_IDLE : ST_WAIT_DROP;
         end
 
-        ST_DONE_B: begin
-          // ID/EX has been unfrozen for one full cycle by now, so whatever
-          // it presents on req_i/addr_i/... at this point is guaranteed to
-          // be its freshly decoded (possibly new) request, not a stale
-          // leftover from the instruction we just finished servicing.
-          dc_state_q <= ST_IDLE;
+        ST_WAIT_DROP: begin
+          if (!cache_if.req_valid)
+            dc_state_q <= ST_IDLE;
         end
 
         default: dc_state_q <= ST_IDLE;
@@ -445,14 +409,12 @@ module riscv_dcache_ctrl #(
     end
   end
 
-  // stall_o must stay high through ST_DONE_A (the cycle rvalid_o/rdata_o are
-  // delivered) and drop starting ST_DONE_B, so that ID/EX only unfreezes
-  // once WB has safely consumed the completed access. See the FSM comment
-  // above for why ST_DONE_A/ST_DONE_B exist instead of returning to ST_IDLE
-  // directly.
-  assign stall_o = (dc_state_q == ST_LOAD)     |
+  // Keep the pipeline stopped through response acceptance, then wait for the
+  // held ID/EX request to be withdrawn before accepting the next operation.
+  assign stall_o = ((dc_state_q == ST_IDLE) && cache_if.req_valid) |
+                   (dc_state_q == ST_LOAD)     |
                    (dc_state_q == ST_RMW_READ) |
                    (dc_state_q == ST_STORE)    |
-                   (dc_state_q == ST_DONE_A);
+                   (dc_state_q == ST_RESP);
 
 endmodule

@@ -497,10 +497,10 @@ condensed.}
   synchronous write and a constant-zero x0.
 
   \item[ALU modules]
-  \sourcepath{InOrderExecution/riscv_alu_addsub.sv},
-  \sourcepath{InOrderExecution/riscv_alu_logic.sv},
-  \sourcepath{InOrderExecution/riscv_alu_shift.sv} and
-  \sourcepath{InOrderExecution/riscv_alu_compare.sv} provide the
+  \sourcepath{common/riscv_alu_addsub.sv},
+  \sourcepath{common/riscv_alu_logic.sv},
+  \sourcepath{common/riscv_alu_shift.sv} and
+  \sourcepath{common/riscv_alu_compare.sv} provide the
   combinational integer datapath operations.
 \end{description}
 
@@ -861,11 +861,11 @@ The primary source-of-truth files for this document are:
   \sourcepath{source/sv/rtl/InOrderExecution/riscv_id_ex_stage.sv},
   \sourcepath{source/sv/rtl/InOrderExecution/riscv_wb_stage.sv}.
   \item In-order cache and bus model:
-  \sourcepath{source/sv/rtl/InOrderExecution/riscv_icache.sv},
-  \sourcepath{source/sv/rtl/InOrderExecution/riscv_dcache_ctrl.sv},
-  \sourcepath{source/sv/rtl/InOrderExecution/set_associative_cache.sv},
-  \sourcepath{source/sv/rtl/InOrderExecution/riscv_ahb_ram_slave.sv},
-  \sourcepath{source/sv/rtl/InOrderExecution/riscv_ram_sparse.sv}.
+  \sourcepath{source/sv/rtl/common/riscv_icache.sv},
+  \sourcepath{source/sv/rtl/common/riscv_dcache_ctrl.sv},
+  \sourcepath{source/sv/rtl/common/set_associative_cache.sv},
+  \sourcepath{source/sv/rtl/common/riscv_ahb_ram_slave.sv},
+  \sourcepath{source/sv/rtl/common/riscv_ram_sparse.sv}.
   \item OOO implementation notes and hierarchy:
   \sourcepath{source/sv/rtl/OOOExecution/README.md},
   \sourcepath{source/sv/rtl/OOOExecution/riscv.sv},

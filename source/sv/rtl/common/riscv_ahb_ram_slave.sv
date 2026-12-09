@@ -31,51 +31,50 @@
 module riscv_ahb_ram_slave #(
   parameter int    BOOT_WORDS    = 1024,
   parameter int    LINE_WORDS  = 8,
-  parameter int    LINE_LENGTH = 2**LINE_WORDS
+  parameter int    LINE_LENGTH = 2**LINE_WORDS,
+  parameter string BOOT_HEX_FILE = ""
 ) (
-  input  logic        clk_i,
-  input  logic        rst_ni,
-
-  input  logic [31:0] haddr_i,
-  input  logic [1:0]  htrans_i,
-  input  logic        hwrite_i,
-  input  logic [2:0]  hsize_i,
-  input  logic [LINE_LENGTH-1:0] hwdata_i,
-
-  output logic [LINE_LENGTH-1:0] hrdata_o,
-  output logic        hready_o,
-  output logic        hresp_o
+  input logic clk_i,
+  input logic rst_ni,
+  riscv_ahb_if.slave ahb_if
 );
 
-  // Keep HSIZE as a formal port for interface completeness.
-  logic [2:0] unused_hsize;
-  assign unused_hsize = hsize_i;
-
-  // Registered address phase (consumed one cycle later in data phase).
   logic        req_q;
   logic        write_q;
   logic [31:0] addr_q;
-  logic [LINE_LENGTH-1:0] wdata_q;
 
-  // Address phase is active when HTRANS indicates NONSEQ/SEQ.
-  logic address_phase_valid;
-  assign address_phase_valid = htrans_i[1];
+  assign ahb_if.ahb_hready_i = 1'b1;
+  assign ahb_if.ahb_hresp_i = 1'b0;
 
-  // Backing storage, isolated so it can be replaced by a synthesis black box.
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      req_q <= 1'b0;
+      write_q <= 1'b0;
+      addr_q <= '0;
+    end else begin
+      req_q <= ahb_if.ahb_htrans_o[1];
+      if (ahb_if.ahb_htrans_o[1]) begin
+        write_q <= ahb_if.ahb_hwrite_o;
+        addr_q <= ahb_if.ahb_haddr_o;
+      end
+    end
+  end
+
   riscv_ram_sparse #(
     .BOOT_WORDS    (BOOT_WORDS),
     .LINE_WORDS    (LINE_WORDS),
-    .LINE_LENGTH   (LINE_LENGTH)
+    .LINE_LENGTH   (LINE_LENGTH),
+    .BOOT_HEX_FILE (BOOT_HEX_FILE)
   ) u_ram (
     .clk_i   (clk_i),
     .rst_ni  (rst_ni),
-    .addr_i  (haddr_i),
-    .req_i   (address_phase_valid),
-    .we_i    (hwrite_i),
-    .wdata_i (hwdata_i),
-    .rdata_o (hrdata_o),
-    .hready_o (hready_o),
-    .hresp_o  (hresp_o)
+    .addr_i   (addr_q),
+    .req_i    (req_q),
+    .we_i     (write_q),
+    .wdata_i  (ahb_if.ahb_hwdata_o),
+    .rdata_o  (ahb_if.ahb_hrdata_i),
+    .hready_o (),
+    .hresp_o  ()
   );
 
 endmodule

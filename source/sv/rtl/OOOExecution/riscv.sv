@@ -1,4 +1,4 @@
-module riscv # (
+module riscv_ooo # (
   parameter int LINE_WORDS = 8,
   parameter int LINE_LENGTH = 2**LINE_WORDS,
   parameter int MEMORY_BYTES = 4096,
@@ -9,24 +9,8 @@ module riscv # (
 
   output logic        illegal_instr_o,
 
-  // Read-only AHB-Lite master port toward the system bus (instruction fetch).
-  output logic [31:0] ahb_haddr_o,
-  output logic [1:0]  ahb_htrans_o,
-  output logic        ahb_hwrite_o,
-  output logic [2:0]  ahb_hsize_o,
-  input  logic [LINE_LENGTH-1:0] ahb_hrdata_i,
-  input  logic        ahb_hready_i,
-  input  logic        ahb_hresp_i,
-
-  // Legacy data AHB-Lite port; OOO memory accesses use the internal model.
-  output logic [31:0] dahb_haddr_o,
-  output logic [1:0]  dahb_htrans_o,
-  output logic        dahb_hwrite_o,
-  output logic [2:0]  dahb_hsize_o,
-  output logic [LINE_LENGTH-1:0] dahb_hwdata_o,
-  input  logic [LINE_LENGTH-1:0] dahb_hrdata_i,
-  input  logic        dahb_hready_i,
-  input  logic        dahb_hresp_i
+  riscv_cache_if.core i_cache_if,
+  riscv_cache_if.core d_cache_if
 );
 
   import riscv_instr_pkg::*;
@@ -58,17 +42,11 @@ module riscv # (
     .pc_redirect_valid_i (id_pc_redirect_valid_q), // Registered branch/jump redirect request from ID/EX stage.
     .pc_redirect_addr_i  (id_pc_redirect_addr_q),  // Registered branch/jump redirect target from ID/EX stage.
     .stall_i             (load_use_stall),
-    .flush_i             (id_pc_redirect_valid_q & if_valid_q), // Flush IF/ID register on taken branch/jump from ID/EX.
+    .flush_i             (id_pc_redirect_valid_q),
     .if_valid_o          (if_valid_q),           // Registered IF/ID valid consumed by ID/EX stage.
     .if_pc_o             (if_pc_q),              // Registered IF/ID PC consumed by ID/EX stage.
-    .if_instr_o          (if_instr_q),           // Registered IF/ID instruction consumed by ID/EX stage.
-    .ahb_haddr_o         (ahb_haddr_o),          // Instruction fetch AHB-Lite address phase, passed through to top.
-    .ahb_htrans_o        (ahb_htrans_o),         // Instruction fetch AHB-Lite transfer type, passed through to top.
-    .ahb_hwrite_o        (ahb_hwrite_o),         // Tied low: instruction fetch is read-only.
-    .ahb_hsize_o         (ahb_hsize_o),          // Instruction fetch AHB-Lite transfer size (word).
-    .ahb_hrdata_i        (ahb_hrdata_i),         // Instruction fetch AHB-Lite read data from the system bus.
-    .ahb_hready_i        (ahb_hready_i),         // Instruction fetch AHB-Lite transfer-done/wait-state input.
-    .ahb_hresp_i         (ahb_hresp_i)           // Instruction fetch AHB-Lite response (not evaluated in v1).
+    .if_instr_o          (if_instr_q),
+    .cache_if            (i_cache_if)
   );
 
   assign if_instr_fields_s = decode_r(if_instr_q);
@@ -82,10 +60,7 @@ module riscv # (
 
 
   // ID/EX stage: decode and execute minimal RV32I operations.
-  riscv_id_ex_stage #(
-    .MEMORY_BYTES(MEMORY_BYTES),
-    .MEMORY_BASE_ADDR(MEMORY_BASE_ADDR)
-  ) u_id_ex_stage (
+  riscv_id_ex_stage u_id_ex_stage (
     .clk_i              (clk_i),                  // Core clock for stage output registers.
     .rst_ni             (rst_ni),                 // Active-low reset for ID/EX outputs.
     .hold_i             (1'b0),
@@ -97,13 +72,8 @@ module riscv # (
     .illegal_instr_o    (illegal_instr_o),        // Registered illegal-instruction flag exported at top level.
     // Load-use interlock interface
     .load_valid_o       (load_valid_q),           // Active load marker for the interlock.
-    .load_rd_o          (load_rd_q)               // Load destination compared with the next instruction's sources.
+    .load_rd_o          (load_rd_q),
+    .d_cache_if         (d_cache_if)
   );
-
-  assign dahb_haddr_o = '0;
-  assign dahb_htrans_o = 2'b00;
-  assign dahb_hwrite_o = 1'b0;
-  assign dahb_hsize_o = '0;
-  assign dahb_hwdata_o = '0;
 
 endmodule

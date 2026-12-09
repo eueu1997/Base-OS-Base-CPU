@@ -29,7 +29,7 @@ module riscv_inorder_id_ex_stage_pkg_tb;
   logic load_valid;
   logic [4:0] load_rd;
 
-  riscv_id_ex_stage u_dut (
+  riscv_io_id_ex_stage u_dut (
     .clk_i(clk),
     .rst_ni(rst_n),
     .valid_i(valid),
@@ -117,7 +117,7 @@ module riscv_inorder_id_ex_stage_pkg_tb;
         (load_rd != 5'd7) || illegal_instr)
       $fatal(1, "LW decode/address failed");
 
-    issue(encode_i(12'd0, 5'd0, `RISCV_FUNCT3_ECALL, 5'd0, `RISCV_OPCODE_SYSTEM),
+    issue(encode_i(12'd0, 5'd0, 3'b000, 5'd0, `RISCV_OPCODE_SYSTEM),
           '0, '0, 32'h101c);
     if (!illegal_instr || wb_we)
       $fatal(1, "Unsupported SYSTEM instruction was not rejected");

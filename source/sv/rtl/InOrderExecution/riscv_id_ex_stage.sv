@@ -28,7 +28,7 @@
 // - Input pc_i is kept for forward compatibility with PC-relative instructions.
 // - Current supported instructions include R/I ALU subset plus AUIPC/JAL/JALR/BRANCH and LUI.
 // -----------------------------------------------------------------------------
-module riscv_id_ex_stage (
+module riscv_io_id_ex_stage (
   input  logic        clk_i,
   input  logic        rst_ni,
   input  logic        valid_i,

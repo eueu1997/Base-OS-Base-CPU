@@ -9,8 +9,7 @@
 // - Implements the Write-Back (WB) stage for the RISC-V core.
 // - Converts pipeline WB control/data into register-file write interface signals.
 // - Blocks writes to x0 to preserve architectural zero-register behavior.
-// - Contains the data cache controller (riscv_dcache_ctrl) for load/store operations,
-//   which may take multiple cycles per access (cache miss / dirty write-back).
+// - Bridges in-order memory requests to the shared data-cache interface.
 // - Handles load result writeback by muxing between ALU and load data.
 // - Exposes mem_stall_o so the rest of the pipeline (ID/EX, IF) can freeze while a
 //   multi-cycle memory access is in flight.
@@ -18,8 +17,7 @@
 // Integration Notes
 // - WB outputs are sampled in stage-local registers before driving regfile.
 // - Data cache read data is used as source for load writeback.
-// - riscv_dcache_ctrl's own AHB-Lite master port is passed straight through to this
-//   stage's ports (this stage does not touch the bus signals itself).
+// - The shared memory subsystem owns the cache controller and AHB path.
 // -----
 // -----------------------------------------------------------------------------
 module riscv_wb_stage #(
@@ -52,66 +50,55 @@ module riscv_wb_stage #(
   // data cache controller is servicing a multi-cycle access.
   output logic        mem_stall_o,
 
-  // Read/write AHB-Lite master port toward the system bus (D-side).
-  output logic [31:0] ahb_haddr_o,
-  output logic [1:0]  ahb_htrans_o,
-  output logic        ahb_hwrite_o,
-  output logic [2:0]  ahb_hsize_o,
-  output logic [LINE_LENGTH-1:0] ahb_hwdata_o,
-  input  logic [LINE_LENGTH-1:0] ahb_hrdata_i,
-  input  logic        ahb_hready_i,
-  input  logic        ahb_hresp_i
+  riscv_cache_if.core cache_if
 );
 
-  // Data cache read interface.
-  logic [31:0] dcache_rdata;
-  logic        dcache_rvalid;
+  assign cache_if.req_addr     = mem_addr_i;
+  assign cache_if.req_write    = mem_we_i;
+  assign cache_if.req_width    = mem_width_i;
+  assign cache_if.req_sign_ext = mem_sign_ext_i;
+  assign cache_if.req_wdata    = mem_wdata_i;
+  assign cache_if.resp_ready   = 1'b1;
+  assign mem_stall_o           = cache_if.stall;
+
+  logic cache_req_accepted_q;
+  logic cache_req_cooldown_q;
+  assign cache_if.req_valid = mem_req_i && !cache_req_accepted_q && !cache_req_cooldown_q;
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      cache_req_accepted_q <= 1'b0;
+      cache_req_cooldown_q <= 1'b0;
+    end else begin
+      if (cache_if.req_valid && cache_if.req_ready)
+        cache_req_accepted_q <= 1'b1;
+      if (cache_if.resp_valid && cache_if.resp_ready) begin
+        cache_req_accepted_q <= 1'b0;
+        cache_req_cooldown_q <= 1'b1;
+      end else if (cache_req_cooldown_q) begin
+        cache_req_cooldown_q <= 1'b0;
+      end
+    end
+  end
 
   // Combinational WB mux results before output registers.
   logic        rf_we_d;
   logic [4:0]  rf_waddr_d;
   logic [31:0] rf_wdata_d;
 
-  // Data cache controller: wraps set_associative_cache with width/sign-extension,
-  // read-modify-write for partial stores, and an AHB-Lite master for refills and
-  // dirty-line write-back. Receives already-latched signals from ID/EX (no extra
-  // register stage here).
-  riscv_dcache_ctrl #(
-    .LINE_WORDS  (LINE_WORDS),
-    .LINE_LENGTH (LINE_LENGTH)
-  ) u_dcache_ctrl (
-    .clk_i         (clk_i),
-    .rst_ni        (rst_ni),
-    .req_i         (mem_req_i),
-    .addr_i        (mem_addr_i),
-    .we_i          (mem_we_i),
-    .width_i       (mem_width_i),
-    .sign_ext_i    (mem_sign_ext_i),
-    .wdata_i       (mem_wdata_i),
-    .rdata_o       (dcache_rdata),
-    .rvalid_o      (dcache_rvalid),
-    .stall_o       (mem_stall_o),
-    .ahb_haddr_o   (ahb_haddr_o),
-    .ahb_htrans_o  (ahb_htrans_o),
-    .ahb_hwrite_o  (ahb_hwrite_o),
-    .ahb_hsize_o   (ahb_hsize_o),
-    .ahb_hwdata_o  (ahb_hwdata_o),
-    .ahb_hrdata_i  (ahb_hrdata_i),
-    .ahb_hready_i  (ahb_hready_i),
-    .ahb_hresp_i   (ahb_hresp_i)
-  );
+  // The cache itself is instantiated by the shared memory subsystem.
 
   // Convert pipeline writeback info into register-file write controls.
-  // Mux between ALU result (wb_data_i) and load result (dcache_rdata).
+  // Mux between ALU result and the accepted cache load response.
   always_comb begin
     // Select writeback data: load data if load_valid_i, else ALU data.
     logic [31:0] wb_data_mux;
     logic [4:0]  wb_rd_mux;
     logic        wb_we_mux;
 
-    if (load_valid_i & dcache_rvalid) begin
-      // Load result: write load_rd_i with dcache_rdata.
-      wb_data_mux = dcache_rdata;
+    if (load_valid_i & cache_if.resp_valid) begin
+      // Load result: write load_rd_i with the cache response.
+      wb_data_mux = cache_if.resp_rdata;
       wb_rd_mux   = load_rd_i;
       wb_we_mux   = 1'b1;  // Load always writes to rd (unless rd=x0).
     end else begin
@@ -130,10 +117,8 @@ module riscv_wb_stage #(
     rf_wdata_d = wb_data_mux;
   end
 
-  // Stage output registers.
-  // No hold logic needed here even during mem_stall_o: wb_we_mux is guaranteed 0 on
-  // every stall cycle (load_valid_i & dcache_rvalid is false until the exact settle
-  // cycle), so rf_we_o naturally stays deasserted until the correct data is ready.
+  // Capture the response-cycle write enable for the register file to sample
+  // on the following edge.
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       rf_we_o    <= 1'b0;

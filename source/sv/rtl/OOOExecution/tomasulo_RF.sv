@@ -14,8 +14,8 @@ module tomasulo_RF #(
   input logic                   we_commit_i,       // Write enable of committing instruction
   output logic [31:0]           rsource1_value_o,
   output logic [31:0]           rsource2_value_o,
-  output logic [4:0]            rsource1_rob_o,
-  output logic [4:0]            rsource2_rob_o,
+  output logic [$clog2(ROB_SIZE)-1:0] rsource1_rob_o,
+  output logic [$clog2(ROB_SIZE)-1:0] rsource2_rob_o,
   output logic                  rsource1_en_o,
   output logic                  rsource2_en_o
 );
@@ -48,7 +48,7 @@ module tomasulo_RF #(
         rsource1_value_o = value_commit_i;
         rsource1_en_o = 1'b1;
       end else begin
-        rsource1_rob_o = 5'(rat_q[rsource1_issue_i]);
+        rsource1_rob_o = rat_q[rsource1_issue_i];
       end
 
       if (rsource2_issue_i == 5'd0) begin
@@ -62,7 +62,7 @@ module tomasulo_RF #(
         rsource2_value_o = value_commit_i;
         rsource2_en_o = 1'b1;
       end else begin
-        rsource2_rob_o = 5'(rat_q[rsource2_issue_i]);
+        rsource2_rob_o = rat_q[rsource2_issue_i];
       end
     end
   end

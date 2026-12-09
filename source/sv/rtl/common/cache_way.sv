@@ -31,7 +31,7 @@ module cache_way #
     end else begin
       if (clear_dirty_i) begin
         dirty_q <= 1'b0;          // clean after writeback to RAM
-      end else if(en_i && (!prop_en_n_i || we_i)) begin
+      end else if (en_i && we_i) begin
         data_s  <= shift_i;
         dirty_q <= dirty_i;       // dirty bit shifts with data
       end

@@ -4,6 +4,7 @@ module tomasulo_decode_tb;
   logic clk = 1'b0;
   logic rst_n = 1'b0;
   logic [31:0] instr;
+  logic [7:0] fu_ready = '1;
   logic illegal_instr;
   wire [7:0] rs_load;
   int check_count = 0;
@@ -13,13 +14,15 @@ module tomasulo_decode_tb;
     .rst_i(rst_n),
     .instr_i(instr),
     .pc_i('0),
+    .issue_valid_i(1'b1),
+    .fu_ready_i(fu_ready),
     .instr_o(),
     .pc_o(),
     .commit_valid_o(),
     .commit_rd_o(),
     .commit_value_o(),
-    .source_value1_o(),
-    .source_value2_o(),
+    .source_value1_to_fu_o(),
+    .source_value2_to_fu_o(),
     .destination_o(),
     .fu_en_o(),
     .illegal_instr_o(illegal_instr),
@@ -180,6 +183,86 @@ module tomasulo_fu_tb;
   logic if_valid;
   logic [31:0] if_pc;
   logic [31:0] if_instr;
+  riscv_cache_if d_cache_if();
+  riscv_cache_if if_cache_if();
+  logic d_resp_valid_q;
+  logic [31:0] d_resp_data_q;
+  logic [31:0] memory_model [0:255];
+
+  assign d_cache_if.req_ready = 1'b1;
+  assign d_cache_if.resp_valid = d_resp_valid_q;
+  assign d_cache_if.resp_rdata = d_resp_data_q;
+  assign d_cache_if.resp_error = 1'b0;
+  assign d_cache_if.stall = 1'b0;
+  assign if_cache_if.req_ready = 1'b1;
+  assign if_cache_if.resp_valid = 1'b0;
+  assign if_cache_if.resp_rdata = '0;
+  assign if_cache_if.resp_error = 1'b0;
+  assign if_cache_if.stall = 1'b0;
+
+  function automatic logic [31:0] test_load_data(
+    input logic [31:0] word,
+    input logic [31:0] addr,
+    input logic [1:0] width,
+    input logic sign_ext
+  );
+    logic [7:0] byte_value;
+    logic [15:0] half_value;
+    begin
+      byte_value = word[addr[1:0]*8 +: 8];
+      half_value = word[addr[1]*16 +: 16];
+      case (width)
+        2'b00: test_load_data = sign_ext
+          ? {{24{byte_value[7]}}, byte_value} : {24'b0, byte_value};
+        2'b01: test_load_data = sign_ext
+          ? {{16{half_value[15]}}, half_value} : {16'b0, half_value};
+        default: test_load_data = word;
+      endcase
+    end
+  endfunction
+
+  function automatic logic [31:0] test_store_data(
+    input logic [31:0] old_word,
+    input logic [31:0] addr,
+    input logic [1:0] width,
+    input logic [31:0] new_data
+  );
+    logic [31:0] merged;
+    begin
+      merged = old_word;
+      case (width)
+        2'b00: merged[addr[1:0]*8 +: 8] = new_data[7:0];
+        2'b01: merged[addr[1]*16 +: 16] = new_data[15:0];
+        default: merged = new_data;
+      endcase
+      test_store_data = merged;
+    end
+  endfunction
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      d_resp_valid_q <= 1'b0;
+      d_resp_data_q <= '0;
+      for (int word_index = 0; word_index < 256; word_index++)
+        memory_model[word_index] <= '0;
+    end else begin
+      if (d_resp_valid_q && d_cache_if.resp_ready)
+        d_resp_valid_q <= 1'b0;
+      if (d_cache_if.req_valid && d_cache_if.req_ready) begin
+        d_resp_valid_q <= 1'b1;
+        if (d_cache_if.req_write) begin
+          memory_model[d_cache_if.req_addr[9:2]] <= test_store_data(
+            memory_model[d_cache_if.req_addr[9:2]], d_cache_if.req_addr,
+            d_cache_if.req_width, d_cache_if.req_wdata);
+          d_resp_data_q <= '0;
+        end else begin
+          d_resp_data_q <= test_load_data(
+            memory_model[d_cache_if.req_addr[9:2]], d_cache_if.req_addr,
+            d_cache_if.req_width, d_cache_if.req_sign_ext);
+        end
+      end
+    end
+  end
 
   riscv_id_ex_stage dut (
     .clk_i(clk),
@@ -190,7 +273,8 @@ module tomasulo_fu_tb;
     .instr_i(32'hffffffff),
     .pc_redirect_valid_o(redirect_valid), .pc_redirect_addr_o(redirect_addr),
     .illegal_instr_o(),
-    .load_valid_o(load_valid), .load_rd_o(load_rd)
+    .load_valid_o(load_valid), .load_rd_o(load_rd),
+    .d_cache_if(d_cache_if)
   );
 
   always #5 clk = ~clk;
@@ -205,13 +289,7 @@ module tomasulo_fu_tb;
     .if_valid_o(if_valid),
     .if_pc_o(if_pc),
     .if_instr_o(if_instr),
-    .ahb_haddr_o(),
-    .ahb_htrans_o(),
-    .ahb_hwrite_o(),
-    .ahb_hsize_o(),
-    .ahb_hrdata_i('0),
-    .ahb_hready_i(1'b0),
-    .ahb_hresp_i(1'b0)
+    .cache_if(if_cache_if)
   );
 
   task automatic check_alu(
@@ -318,42 +396,49 @@ module tomasulo_fu_tb;
     dispatch_source2[7] = store_data;
     dispatch_enable = 8'h80;
     #1;
-    if ((dut.u_tomasulo.result_en_i[7] !== 1'b1) ||
-        (dut.memory_req !== 1'b1) ||
-        (dut.memory_addr !== expected_address) ||
-        (dut.memory_store !== expected_store) ||
-        (dut.memory_width !== expected_width))
-      $fatal(1, "Memory instr=%h req=%b addr=%h we=%b width=%b",
-             instruction, dut.memory_req, dut.memory_addr,
-             dut.memory_store, dut.memory_width);
-    if (expected_store) begin
-      if (dut.memory_wdata !== store_data || load_valid !== 1'b0)
-        $fatal(1, "Store payload/load-valid mismatch for instr=%h", instruction);
-      @(posedge clk);
-      #1;
-    end else begin
-      if ((dut.u_tomasulo.result_value_i[7] !== expected_data) ||
-          (load_valid !== 1'b1) || (load_rd !== instruction[11:7]) ||
-          (dut.memory_sign_ext !== ((instruction[14:12] == 3'b000) ||
-                                    (instruction[14:12] == 3'b001))))
-        $fatal(1, "Load instr=%h result=%h expected=%h",
-               instruction, dut.u_tomasulo.result_value_i[7], expected_data);
-    end
-    dispatch_enable = '0;
+    if ((dut.fu_enable[7] !== 1'b1) || dut.model_illegal[7])
+      $fatal(1, "Memory instruction was not dispatched: instr=%h", instruction);
+    @(posedge clk);
     #1;
+    if (!d_cache_if.req_valid || (d_cache_if.req_addr !== expected_address) ||
+        (d_cache_if.req_write !== expected_store) ||
+        (d_cache_if.req_width !== expected_width))
+      $fatal(1, "Memory instr=%h req=%b addr=%h we=%b width=%b",
+             instruction, d_cache_if.req_valid, d_cache_if.req_addr,
+             d_cache_if.req_write, d_cache_if.req_width);
+    if (expected_store) begin
+      if (d_cache_if.req_wdata !== store_data || load_valid !== 1'b0)
+        $fatal(1, "Store payload/load-valid mismatch for instr=%h", instruction);
+    end else if ((load_valid !== 1'b1) || (load_rd !== instruction[11:7]) ||
+                 (d_cache_if.req_sign_ext !==
+                   ((instruction[14:12] == 3'b000) || (instruction[14:12] == 3'b001)))) begin
+      $fatal(1, "Load request metadata mismatch for instr=%h", instruction);
+    end
+
+    @(posedge clk);
+    #1;
+    if ((dut.u_tomasulo.result_en_i[7] !== 1'b1) ||
+        (dut.u_tomasulo.result_value_i[7] !== expected_data))
+      $fatal(1, "Memory result instr=%h result=%h expected=%h",
+             instruction, dut.u_tomasulo.result_value_i[7], expected_data);
+    dispatch_enable = '0;
+    @(posedge clk);
+    #1;
+    if (dut.memory_fu_busy)
+      $fatal(1, "Memory FU did not release after response");
     check_count++;
   endtask
 
-  task automatic check_out_of_range_memory;
+  task automatic check_invalid_memory_encoding;
     @(negedge clk);
-    dispatch_instr[7] = 32'h0000a183;
-    dispatch_source1[7] = 32'h0000_1000;
+    dispatch_instr[7] = 32'h0000b183;
+    dispatch_source1[7] = 32'h0000_0020;
     dispatch_source2[7] = '0;
     dispatch_enable = 8'h80;
     #1;
     if ((dut.u_tomasulo.result_en_i[7] !== 1'b0) ||
-        (dut.memory_req !== 1'b0) || (dut.model_illegal[7] !== 1'b1))
-      $fatal(1, "Out-of-range load must report illegal without completing");
+        d_cache_if.req_valid || (dut.model_illegal[7] !== 1'b1))
+      $fatal(1, "Unsupported load encoding must report illegal without completing");
     dispatch_enable = '0;
     #1;
     check_count++;
@@ -423,7 +508,7 @@ module tomasulo_fu_tb;
                  32'h00000022, 2'b01, 1'b0);
     check_memory(32'h0000a183, 32'h00000020, '0, 32'h1234aaef,
                  32'h00000020, 2'b10, 1'b0);
-    check_out_of_range_memory();
+    check_invalid_memory_encoding();
 
     dispatch_instr[5] = '0;
     dispatch_instr[6] = '0;
@@ -436,8 +521,8 @@ module tomasulo_fu_tb;
       $fatal(1, "Simultaneous result tags mismatch");
     if (dut.u_tomasulo.result_value_i[7:5] !== '0)
       $fatal(1, "Placeholder results must be zero");
-    if ({dut.pc_redirect_valid_o, dut.memory_req, dut.memory_store,
-         dut.load_valid_o} !== '0)
+    if (dut.pc_redirect_valid_o || d_cache_if.req_valid ||
+        d_cache_if.req_write || dut.load_valid_o)
       $fatal(1, "Disabled jump and memory operations must remain inactive");
 
     rst_n = 1'b0;

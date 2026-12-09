@@ -8,15 +8,14 @@
 // Version     : v1.0
 //
 // Functionality
-// - Standalone testbench for riscv_icache, driven directly at its core-side
-//   fetch interface (req_i/addr_i/rdata_o/rvalid_o).
+// - Standalone testbench for riscv_icache, driven through cache/AHB interfaces.
 // - Models the AHB-Lite slave side with a simple identity memory (returned
 //   word data == its own byte address), so any addressing/refill-sequencing
 //   bug shows up directly as a data mismatch.
 // - Exercises: cold miss + line hit-after-refill, a second line (different
 //   index), direct-mapped conflict eviction, and refill with injected AHB
 //   wait states.
-// - Also runs continuous AHB-Lite protocol sanity checks on the master port
+// - Also runs continuous AHB-Lite protocol sanity checks on the master interface
 //   (read-only, fixed line-size transfers, HADDR/HTRANS held stable during
 //   wait states).
 //
@@ -25,7 +24,7 @@
 //   keep the tag/index/offset arithmetic easy to follow and to reach a
 //   conflict-miss scenario with only a couple of test addresses.
 // - ICACHE_LINE_WORDS_TB stays at the RTL default (8): riscv_icache sizes
-//   ahb_hrdata_i as 2**ICACHE_LINE_WORDS bits, which only equals
+//   the AHB read-data interface as 2**ICACHE_LINE_WORDS bits, which only equals
 //   ICACHE_LINE_WORDS*32 for this value, so only NUM_LINES is shrunk here.
 // -----------------------------------------------------------------------------
 module riscv_icache_tb;
@@ -44,20 +43,8 @@ module riscv_icache_tb;
   logic        clk;
   logic        rst_n;
 
-  // Core-side fetch interface.
-  logic        req_i;
-  logic [31:0] addr_i;
-  logic [31:0] rdata_o;
-  logic        rvalid_o;
-
-  // AHB-Lite master port under test.
-  logic [31:0] ahb_haddr;
-  logic [1:0]  ahb_htrans;
-  logic        ahb_hwrite;
-  logic [2:0]  ahb_hsize;
-  logic [255:0] ahb_hrdata;
-  logic        ahb_hready;
-  logic        ahb_hresp;
+  riscv_cache_if cache_if();
+  riscv_ahb_if #(.LINE_LENGTH(256)) ahb_if();
 
   int error_count_i,error_count;
 
@@ -72,17 +59,8 @@ module riscv_icache_tb;
   ) u_dut (
     .clk_i        (clk),
     .rst_ni       (rst_n),
-    .req_i        (req_i),
-    .addr_i       (addr_i),
-    .rdata_o      (rdata_o),
-    .rvalid_o     (rvalid_o),
-    .ahb_haddr_o  (ahb_haddr),
-    .ahb_htrans_o (ahb_htrans),
-    .ahb_hwrite_o (ahb_hwrite),
-    .ahb_hsize_o  (ahb_hsize),
-    .ahb_hrdata_i (ahb_hrdata),
-    .ahb_hready_i (ahb_hready),
-    .ahb_hresp_i  (ahb_hresp)
+    .cache_if     (cache_if),
+    .ahb_if       (ahb_if)
   );
 
   // Clock generator.
@@ -94,8 +72,9 @@ module riscv_icache_tb;
   // Reset sequence.
   initial begin
     rst_n          = 1'b0;
-    req_i          = 1'b0;
-    addr_i         = 32'h0000_0000;
+    cache_if.req_valid = 1'b0;
+    cache_if.req_addr = 32'h0000_0000;
+    cache_if.resp_ready = 1'b1;
     tb_wait_cycles = 0;
     repeat (3) @(posedge clk);
     rst_n = 1'b1;
@@ -117,7 +96,7 @@ module riscv_icache_tb;
       slave_wait_cnt_q <= '0;
     end else begin
       if (!slave_busy_q) begin
-        if (ahb_htrans[1] && (tb_wait_cycles != 0)) begin
+        if (ahb_if.ahb_htrans_o[1] && (tb_wait_cycles != 0)) begin
           slave_busy_q     <= 1'b1;
           slave_wait_cnt_q <= tb_wait_cycles[7:0] - 8'd1;
         end
@@ -133,13 +112,17 @@ module riscv_icache_tb;
 
   // Zero-wait case: hready stays high as soon as tb_wait_cycles == 0.
   // Wait-state case: hready is low until slave_wait_cnt_q reaches 0.
-  assign ahb_hready = slave_busy_q ? (slave_wait_cnt_q == 0)
-                                    : (!ahb_htrans[1] || (tb_wait_cycles == 0));
+  assign ahb_if.ahb_hready_i = slave_busy_q ? (slave_wait_cnt_q == 0)
+                                            : (!ahb_if.ahb_htrans_o[1] || (tb_wait_cycles == 0));
   // Identity memory: word i of the line holds its own byte address
   // (haddr + i*4), matching fetch_and_check's comparison against addr_i.
-  assign ahb_hrdata = {ahb_haddr+32'd28, ahb_haddr+32'd24, ahb_haddr+32'd20, ahb_haddr+32'd16,
-                        ahb_haddr+32'd12, ahb_haddr+32'd8,  ahb_haddr+32'd4,  ahb_haddr};
-  assign ahb_hresp  = 1'b0; // OKAY; error responses are not exercised here.
+  assign ahb_if.ahb_hrdata_i = {
+    ahb_if.ahb_haddr_o+32'd28, ahb_if.ahb_haddr_o+32'd24,
+    ahb_if.ahb_haddr_o+32'd20, ahb_if.ahb_haddr_o+32'd16,
+    ahb_if.ahb_haddr_o+32'd12, ahb_if.ahb_haddr_o+32'd8,
+    ahb_if.ahb_haddr_o+32'd4, ahb_if.ahb_haddr_o
+  };
+  assign ahb_if.ahb_hresp_i = 1'b0; // OKAY; error responses are not exercised here.
 
   // -----------------------------------------------------------------------
   // Continuous AHB-Lite protocol sanity checks on the master port.
@@ -158,26 +141,27 @@ module riscv_icache_tb;
       error_count_q <= 0;
     end else begin
       // Read-only master: must hold on every cycle.
-      if (ahb_hwrite !== 1'b0) begin
+      if (ahb_if.ahb_hwrite_o !== 1'b0) begin
         $display("[TB][ERROR] AHB protocol: hwrite_o asserted unexpectedly");
         error_count_q <= error_count_q + 1'b1;
       end
-      if (ahb_htrans[1] && (ahb_hsize !== HSIZE_LINE_TB)) begin
+      if (ahb_if.ahb_htrans_o[1] && (ahb_if.ahb_hsize_o !== HSIZE_LINE_TB)) begin
         $display("[TB][ERROR] AHB protocol: hsize_o != expected line size during an active transfer");
         error_count_q <= error_count_q + 1'b1;
       end
       // If the previous cycle left a transfer in a wait state (active
       // transfer, hready low), HADDR/HTRANS must not have changed.
       if (prev_valid_q && prev_htrans_q[1] && !prev_hready_q) begin
-        if ((ahb_haddr !== prev_haddr_q) || (ahb_htrans !== prev_htrans_q)) begin
+        if ((ahb_if.ahb_haddr_o !== prev_haddr_q) ||
+            (ahb_if.ahb_htrans_o !== prev_htrans_q)) begin
           $display("[TB][ERROR] AHB protocol: HADDR/HTRANS changed during a wait state (addr 0x%08h -> 0x%08h)",
-                    prev_haddr_q, ahb_haddr);
+                    prev_haddr_q, ahb_if.ahb_haddr_o);
           error_count_q <= error_count_q + 1'b1;
         end
       end
-      prev_haddr_q  <= ahb_haddr;
-      prev_htrans_q <= ahb_htrans;
-      prev_hready_q <= ahb_hready;
+      prev_haddr_q  <= ahb_if.ahb_haddr_o;
+      prev_htrans_q <= ahb_if.ahb_htrans_o;
+      prev_hready_q <= ahb_if.ahb_hready_i;
       prev_valid_q  <= 1'b1;
     end
   end
@@ -190,25 +174,26 @@ module riscv_icache_tb;
   task automatic fetch_and_check(input logic [31:0] addr, input string label);
 
     begin
-      req_i  = 1'b1;
-      addr_i = addr;
+      cache_if.req_valid = 1'b1;
+      cache_if.req_addr = addr;
       #1;
       cycles = 0;
-      while (!rvalid_o && (cycles < TIMEOUT_CYCLES)) begin
+      while (!cache_if.resp_valid && (cycles < TIMEOUT_CYCLES)) begin
         @(posedge clk);
         #1;
         cycles++;
       end
 
-      if (!rvalid_o) begin
+      if (!cache_if.resp_valid) begin
         $display("[TB][ERROR] %s: timeout waiting for rvalid_o (addr=0x%08h)", label, addr);
         error_count_i++;
-      end else if (rdata_o !== addr) begin
+      end else if (cache_if.resp_rdata !== addr) begin
         $display("[TB][ERROR] %s: data mismatch addr=0x%08h expected=0x%08h actual=0x%08h",
-                  label, addr, addr, rdata_o);
+                  label, addr, addr, cache_if.resp_rdata);
         error_count_i++;
       end else begin
-        $display("[TB][OK]    %s: addr=0x%08h data=0x%08h (%0d cycles)", label, addr, rdata_o, cycles);
+        $display("[TB][OK]    %s: addr=0x%08h data=0x%08h (%0d cycles)",
+                 label, addr, cache_if.resp_rdata, cycles);
       end
     end
   endtask

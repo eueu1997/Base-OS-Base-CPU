@@ -18,7 +18,8 @@
 module riscv_ram_sparse #(
   parameter int    BOOT_WORDS    = 1024,
   parameter int    LINE_WORDS    = 8,
-  parameter int    LINE_LENGTH   = 2**LINE_WORDS
+  parameter int    LINE_LENGTH   = 2**LINE_WORDS,
+  parameter string BOOT_HEX_FILE = ""
 ) (
   input  logic        clk_i,
   input  logic        rst_ni,
@@ -28,55 +29,45 @@ module riscv_ram_sparse #(
   input  logic        req_i,
   input  logic [LINE_LENGTH-1:0] wdata_i,
 
-  output logic [LINE_LENGTH-1:0] rdata_o
+  output logic [LINE_LENGTH-1:0] rdata_o,
+  output logic        hready_o,
+  output logic        hresp_o
 );
-`ifndef SYNTHESIS
-  localparam string BOOT_HEX_FILE = "";
-  // Synthesis black box for sparse RAM storage.
   localparam int LINE_ADDR_LSB = $clog2(LINE_WORDS) + 2;
+  typedef logic [31:LINE_ADDR_LSB] line_index_t;
+  assign hready_o = 1'b1;
+  assign hresp_o = 1'b0;
+
+`ifndef SYNTHESIS
 
   // Sparse line-addressable storage:
   // key   = addr[31:LINE_ADDR_LSB]
   // value = one full line (LINE_LENGTH bits).
-  logic [LINE_LENGTH-1:0] ram_sparse [int unsigned];
+  logic [LINE_LENGTH-1:0] ram_sparse [line_index_t];
 
   // Optional preload image buffer (word-based input, then packed per line).
   logic [31:0] boot_word_image [0:BOOT_WORDS-1];
 
-  // Combinational line read; uninitialized lines read as zero.
   always_comb begin
-
+    line_index_t rd_line_addr;
+    rdata_o = '0;
+    rd_line_addr = addr_i[31:LINE_ADDR_LSB];
+    if (req_i && !we_i && (ram_sparse.exists(rd_line_addr) != 0))
+      rdata_o = ram_sparse[rd_line_addr];
   end
 
-  // Synchronous write of the addressed 32-bit lane within its line.
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
-      // Storage content is not reset; unallocated lines already read as zero.
-      hready_o = 1'b1;
-      hresp_o  = 1'b0;
-    end else if (req_i) begin
-      hready_o = 1'b0;
-      if (we_i) begin
-      int unsigned wr_line_addr;
+  always @(posedge clk_i) begin
+    if (rst_ni && req_i && we_i) begin
+      line_index_t wr_line_addr;
       int unsigned wr_lane_idx;
 
       wr_line_addr = addr_i[31:LINE_ADDR_LSB];
-      wr_lane_idx  = addr_i[$clog2(LINE_WORDS)+1:2];
+      wr_lane_idx  = int'(addr_i[$clog2(LINE_WORDS)+1:2]);
 
-      if (!ram_sparse.exists(wr_line_addr)) begin
-        ram_sparse[wr_line_addr] = {LINE_LENGTH{1'b0}};
-      end
-
+      if (ram_sparse.exists(wr_line_addr) == 0)
+        ram_sparse[wr_line_addr] = '0;
       ram_sparse[wr_line_addr][(wr_lane_idx+1)*32-1 -: 32] = wdata_i[(wr_lane_idx+1)*32-1 -: 32];
-
-      end else begin
-        int unsigned rd_line_addr;
-        rd_line_addr = addr_i[31:LINE_ADDR_LSB];
-        rdata_o = ram_sparse.exists(rd_line_addr) ? ram_sparse[rd_line_addr] : {LINE_LENGTH{1'b0}};
-      end
-    end else
-      // No operation; maintain current read data.
-      hready_o = 1'b1;
+    end
   end
 
   // Optional boot preload. Memory is sparse, so only explicitly loaded words
@@ -84,7 +75,7 @@ module riscv_ram_sparse #(
   initial begin : init_sparse_ram
     int i;
     int j;
-    int line_key;
+    line_index_t line_key;
     int lane_idx;
     for (i = 0; i < BOOT_WORDS; i++) begin
       boot_word_image[i] = 32'h0000_0000;
@@ -93,10 +84,10 @@ module riscv_ram_sparse #(
     if (BOOT_HEX_FILE != "") begin
       $readmemh(BOOT_HEX_FILE, boot_word_image);
       for (i = 0; i < BOOT_WORDS; i++) begin
-        line_key = i / LINE_WORDS;
+        line_key = line_index_t'(i / LINE_WORDS);
         lane_idx = i % LINE_WORDS;
 
-        if (!ram_sparse.exists(line_key)) begin
+        if (ram_sparse.exists(line_key) == 0) begin
           ram_sparse[line_key] = {LINE_LENGTH{1'b0}};
         end
 
@@ -105,12 +96,16 @@ module riscv_ram_sparse #(
 
       // Ensure every line that has at least one initialized word exists.
       for (j = 0; j < (BOOT_WORDS + LINE_WORDS - 1) / LINE_WORDS; j++) begin
-        if (!ram_sparse.exists(j)) begin
-          ram_sparse[j] = {LINE_LENGTH{1'b0}};
+        line_key = line_index_t'(j);
+        if (ram_sparse.exists(line_key) == 0) begin
+          ram_sparse[line_key] = {LINE_LENGTH{1'b0}};
         end
       end
     end
   end
 
+`endif
+`ifdef SYNTHESIS
+  always_comb rdata_o = '0;
 `endif
 endmodule

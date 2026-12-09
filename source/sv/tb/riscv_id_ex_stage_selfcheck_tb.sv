@@ -19,6 +19,38 @@ module riscv_id_ex_stage_selfcheck_tb;
   logic [4:0] load_rd;
   logic [31:0] next_pc = 32'h00001000;
   logic [31:0] last_issued_pc;
+  riscv_cache_if d_cache_if();
+  logic d_resp_valid_q;
+  logic [31:0] d_resp_data_q;
+  logic [31:0] memory_model [0:255];
+
+  assign d_cache_if.req_ready = 1'b1;
+  assign d_cache_if.resp_valid = d_resp_valid_q;
+  assign d_cache_if.resp_rdata = d_resp_data_q;
+  assign d_cache_if.resp_error = 1'b0;
+  assign d_cache_if.stall = 1'b0;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      d_resp_valid_q <= 1'b0;
+      d_resp_data_q <= '0;
+      for (int word_index = 0; word_index < 256; word_index++)
+        memory_model[word_index] <= '0;
+    end else begin
+      if (d_resp_valid_q && d_cache_if.resp_ready)
+        d_resp_valid_q <= 1'b0;
+      if (d_cache_if.req_valid && d_cache_if.req_ready) begin
+        d_resp_valid_q <= 1'b1;
+        if (d_cache_if.req_write) begin
+          memory_model[d_cache_if.req_addr[9:2]] <= d_cache_if.req_wdata;
+          d_resp_data_q <= '0;
+        end else begin
+          d_resp_data_q <= memory_model[d_cache_if.req_addr[9:2]];
+        end
+      end
+
+    end
+  end
 
   riscv_id_ex_stage u_dut (
     .clk_i(clk),
@@ -31,7 +63,8 @@ module riscv_id_ex_stage_selfcheck_tb;
     .pc_redirect_addr_o(pc_redirect_addr),
     .illegal_instr_o(illegal_instr),
     .load_valid_o(load_valid),
-    .load_rd_o(load_rd)
+    .load_rd_o(load_rd),
+    .d_cache_if(d_cache_if)
   );
 
   always #(CLK_PERIOD / 2) clk = ~clk;
@@ -189,6 +222,23 @@ module riscv_id_ex_stage_selfcheck_tb;
     end
   endtask
 
+  task automatic wait_for_load(input logic [4:0] expected_rd);
+    integer cycles;
+    bit found;
+    begin
+      cycles = 0;
+      found = 1'b0;
+      while ((cycles < REGISTER_TIMEOUT) && !found) begin
+        @(posedge clk);
+        #1;
+        found = (load_valid && (load_rd == expected_rd));
+        cycles++;
+      end
+      if (!found)
+        $fatal(1, "Load metadata for x%0d was not presented", expected_rd);
+    end
+  endtask
+
   task automatic check_redirect(input logic [31:0] expected, input string test_name);
     begin
       if ((pc_redirect_valid !== 1'b1) || (pc_redirect_addr !== expected)) begin
@@ -265,14 +315,7 @@ module riscv_id_ex_stage_selfcheck_tb;
     wait_for_register(5'd2, 32'd90, "memory operands");
     issue(enc_s(0, 5'd2, 5'd1, 3'b010)); // SW x2, 0(x1)
     issue(enc_i(0, 5'd1, 3'b010, 5'd3, 7'b0000011)); // LW x3, 0(x1)
-    if ((load_valid !== 1'b1) || (load_rd !== 5'd3)) begin
-      $display("FAIL: LW output | expected valid=1 rd=x3 got valid=%b rd=x%0d",
-               load_valid, load_rd);
-      $fatal(1, "Load output check failed");
-    end else begin
-      $display("PASS: LW output | expected valid=1 rd=x3 got valid=%b rd=x%0d",
-               load_valid, load_rd);
-    end
+    wait_for_load(5'd3);
     wait_for_register(5'd3, 32'd90, "MEMORY load after store");
 
     if (illegal_instr !== 1'b0) begin

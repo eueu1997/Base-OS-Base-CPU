@@ -17,6 +17,8 @@ module tomasulo_top # (
   input logic rst_i,
   input logic [31:0]                      instr_i,
   input logic [31:0]                      pc_i,
+  input logic                              issue_valid_i,
+  input logic [FUNC_UNIT_N-1:0]            fu_ready_i,
   // Output to functional units
   output logic [FUNC_UNIT_N - 1:0] [31:0] source_value1_to_fu_o,
   output logic [FUNC_UNIT_N - 1:0] [31:0] source_value2_to_fu_o,
@@ -45,8 +47,8 @@ module tomasulo_top # (
   logic                           ren_commit_s;
   logic [31:0]                    rsource1_value_s;
   logic [31:0]                    rsource2_value_s;
-  logic [4:0]                     rsource1_rob_s;
-  logic [4:0]                     rsource2_rob_s;
+  logic [$clog2(ROB_SIZE)-1:0]    rsource1_rob_s;
+  logic [$clog2(ROB_SIZE)-1:0]    rsource2_rob_s;
   logic                           rsource1_en_s;
   logic                           rsource2_en_s;
   // Signal for decode
@@ -92,6 +94,7 @@ module tomasulo_top # (
     .clk_i(clk_i),
     .rst_i(rst_i),
     .reg_dest_i(rd_s),
+    .issue_valid_i(issue_valid_i),
     .rob_pos_o(rob_pos_issued_inst_s),
     .rdest_commit_o(rdest_commit_s),
     .rvalue_commit_o(rvalue_commit_s),
@@ -161,7 +164,7 @@ generate
     .ren_commit_i(ren_commit_s),
     .full_rs_o(full_rs_s),
     .empty_rs_o(),
-    .fu_en_i(1'b1),
+    .fu_en_i(fu_ready_i[rs_index]),
 
     .fu_exe_en_o(fu_en_o[rs_index]),
     .rs1_o(source_value1_to_fu_o[rs_index]),
@@ -214,6 +217,11 @@ endgenerate
           end
           default: illegal_instr_o = 1'b1;
         endcase
+
+        if (!issue_valid_i) begin
+          instr_load_s = '0;
+          illegal_instr_o = 1'b0;
+        end
       end
 
       `RISCV_OPCODE_LUI,

@@ -11,6 +11,23 @@ module riscv_ooo_id_ex_stage_tb;
   logic [31:0] instr = '0;
   logic [31:0] pc = 32'h00001000;
   int instruction_index;
+  riscv_cache_if d_cache_if();
+  logic d_resp_valid_q = 1'b0;
+
+  assign d_cache_if.req_ready = 1'b1;
+  assign d_cache_if.resp_valid = d_resp_valid_q;
+  assign d_cache_if.resp_rdata = '0;
+  assign d_cache_if.resp_error = 1'b0;
+  assign d_cache_if.stall = 1'b0;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n)
+      d_resp_valid_q <= 1'b0;
+    else if (d_cache_if.req_valid && d_cache_if.req_ready)
+      d_resp_valid_q <= 1'b1;
+    else if (d_resp_valid_q && d_cache_if.resp_ready)
+      d_resp_valid_q <= 1'b0;
+  end
 
   logic [31:0] instruction_stream [0:INSTRUCTION_COUNT-1] = '{
     32'hfff08193, // addi  x3, x1, -1
@@ -76,7 +93,8 @@ module riscv_ooo_id_ex_stage_tb;
     .pc_redirect_addr_o(),
     .illegal_instr_o(),
     .load_valid_o(),
-    .load_rd_o()
+    .load_rd_o(),
+    .d_cache_if(d_cache_if)
   );
 
   always #(CLK_PERIOD / 2) clk = ~clk;
@@ -114,14 +132,23 @@ module riscv_ooo_id_ex_stage_tb;
       instr = instruction_stream[instruction_index];
       pc = 32'h00001000 + 32'(instruction_index * 4);
       if (instruction_index == 2) begin
+        int wait_cycles;
+        wait_cycles = 0;
         @(posedge clk);
         #1;
         if ((u_dut.fu_enable[7] !== 1'b1) ||
             (u_dut.fu_instr[7] !== instruction_stream[2]) ||
-            (u_dut.model_illegal[7] !== 1'b0) ||
-            (u_dut.memory_addr !== 32'b0))
+            (u_dut.model_illegal[7] !== 1'b0))
+          $fatal(1, "Third instruction should be an in-range LW, instr=%h illegal=%b",
+                 u_dut.fu_instr[7], u_dut.model_illegal[7]);
+        while (!d_cache_if.req_valid && (wait_cycles < 5)) begin
+          @(posedge clk);
+          #1;
+          wait_cycles++;
+        end
+        if (!d_cache_if.req_valid || (d_cache_if.req_addr !== 32'b0))
           $fatal(1, "Third instruction should be an in-range LW, instr=%h addr=%h illegal=%b",
-                 u_dut.fu_instr[7], u_dut.memory_addr,
+                 u_dut.fu_instr[7], d_cache_if.req_addr,
                  u_dut.model_illegal[7]);
       end
       @(negedge clk);

@@ -77,6 +77,7 @@ This sequence extends functional coverage on data hazards.
 57. `000b2c83` -> `lw    x25, 0(x22)`           // x25 = DMEM[8]
 58. `00000013` -> `addi  x0,  x0, 0`            // NOP (workaround for load-use)
 59. `001c8d13` -> `addi  x26, x25, 1`           // x26 = 121 (expected to pass)
+60. `0000006f` -> `jal   x0, 0`                // Hold at the end of the test program
 
 ## Expected Final Register Values
 - x1  = 0x00000050
