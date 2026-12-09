@@ -1,0 +1,880 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage{microtype}
+\usepackage[a4paper,margin=22mm,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,longtable,tabularx,array}
+\usepackage[table]{xcolor}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{url}
+
+\definecolor{navy}{HTML}{17365D}
+\definecolor{blue}{HTML}{2F75B5}
+\definecolor{pale}{HTML}{EAF1F8}
+\definecolor{paler}{HTML}{F4F7FA}
+\definecolor{ink}{HTML}{263238}
+\definecolor{muted}{HTML}{536575}
+\definecolor{warn}{HTML}{9C5700}
+\definecolor{warnbg}{HTML}{FFF4E5}
+\definecolor{green}{HTML}{26734D}
+\definecolor{greenbg}{HTML}{EAF5EE}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=navy,
+  urlcolor=blue,
+  pdftitle={RISC-V Processor Project: Architecture, ISA and Integration Reference},
+  pdfauthor={Eugenio Ressa},
+  pdfsubject={RV32I processor architecture and RTL implementation reference}
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{leftmargin=1.5em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.7em,itemsep=2pt,topsep=3pt}
+\setcounter{tocdepth}{2}
+\setcounter{secnumdepth}{3}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\instr}[1]{\texttt{#1}}
+\newcommand{\bits}[1]{\texttt{#1}}
+\newcommand{\sourcepath}[1]{\path{#1}}
+\newcommand{\statusimplemented}{\textcolor{green}{Implemented in the in-order decode}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{muted}{RISC-V Processor Project}}
+\fancyhead[R]{\small\textcolor{muted}{Architecture and ISA Reference}}
+\fancyfoot[L]{\small\textcolor{muted}{Author: Eugenio Ressa}}
+\fancyfoot[R]{\small\textcolor{muted}{9 December 2026 \quad|\quad \thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\tikzset{
+  flow/.style={-{Stealth[length=2.2mm]},thick,draw=navy},
+  feedback/.style={-{Stealth[length=2mm]},semithick,draw=blue},
+  control/.style={-{Stealth[length=2mm]},semithick,dashed,draw=warn},
+  archbox/.style={draw=navy,rounded corners=2pt,thick,fill=pale,
+    align=center,text width=2.65cm,minimum height=1.0cm,font=\small},
+  smallbox/.style={draw=blue,rounded corners=2pt,fill=paler,
+    align=center,text width=2.15cm,minimum height=0.8cm,font=\footnotesize},
+  queuebox/.style={draw=navy,rounded corners=2pt,thick,fill=paler,
+    align=center,text width=2.7cm,minimum height=1.0cm,font=\small},
+  stage/.style={font=\small\bfseries,text=navy}
+}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{17mm}
+{\Large\textcolor{blue}{PROCESSOR PROJECT REFERENCE}\par}
+\vspace{8mm}
+{\huge\bfseries\textcolor{navy}{RISC-V Processor Project}\par}
+\vspace{3mm}
+{\LARGE Architecture, ISA and Integration Reference\par}
+\vspace{13mm}
+\begin{tikzpicture}
+  \draw[blue,line width=1.2pt] (0,0) -- (10,0);
+\end{tikzpicture}
+\vspace{11mm}
+
+\renewcommand{\arraystretch}{1.55}
+\begin{tabular}{>{\bfseries}rl}
+Project name: & RISC-V Processor Project \\
+ISA profile: & RV32I implemented subset; 32-bit, little-endian \\
+Document date: & 9 December 2026 \\
+Author: & Eugenio Ressa \\
+Primary implementation: & Three-stage in-order RTL core \\
+Experimental implementation: & Tomasulo-style out-of-order RTL \\
+\end{tabular}
+
+\vfill
+\begin{minipage}{0.83\textwidth}
+\small\color{muted}
+This document describes the in-order processor as the architectural
+baseline and records the separate out-of-order implementation as an
+experimental design. Architectural intent, RTL structure and known
+implementation limitations are identified separately; presence of a module
+or instruction decoder is not, by itself, evidence of end-to-end compliance.
+\end{minipage}
+\vspace{12mm}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+\section{Document scope and project summary}
+
+This reference consolidates the project's processor architecture, supported
+instruction encodings, memory integration and bus behavior. It is intended
+for design review, RTL development, verification and integration.
+
+The primary core is a 32-bit, little-endian RISC-V design with a three-stage,
+in-order datapath: instruction fetch (IF), decode/execute (ID/EX), and
+write-back (WB). The implemented instruction subset is drawn from RV32I.
+The integrated in-order top uses a direct-mapped instruction cache, a
+set-associative data-cache path, reduced AHB-like I/D master interfaces and a
+shared sparse behavioral RAM model.
+
+An out-of-order/Tomasulo-style design exists in a separate RTL directory. It
+contains a reorder buffer, register renaming and reservation stations, but
+does not yet implement a complete, back-pressured, precise-commit processor.
+It is not the architectural v1 core and must not be used as evidence that
+the in-order baseline executes out of order.
+
+\subsection{How to read implementation status}
+
+\begin{itemize}
+  \item \textbf{Architectural baseline} means the intended v1 core profile:
+  RV32I subset, three-stage in-order pipeline and no privileged execution.
+  \item \textbf{RTL present} means the corresponding logic exists in the
+  checked-in implementation; it does not imply that all corner cases or
+  integrated behavior have passed verification.
+  \item \textbf{Experimental} marks the separate OOO path. Its incomplete
+  issue, retirement, memory-ordering and recovery behavior is described in
+  Section~\ref{sec:ooo}.
+  \item The cache and bus sections report the current integrated RTL
+  configuration and explicitly call out limitations that prevent
+  architectural guarantees.
+\end{itemize}
+
+\section{Architecture baseline}
+
+\begin{longtable}{P{0.25\textwidth}P{0.68\textwidth}}
+\toprule
+\textbf{Property} & \textbf{Baseline / current RTL} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Property} & \textbf{Baseline / current RTL (continued)} \\
+\midrule
+\endhead
+XLEN & 32 bits. \\
+ISA & Implemented subset of RV32I, listed in Section~\ref{sec:isa}. The
+decoder reports unsupported encodings through an illegal-instruction flag;
+the flag does not enter a trap handler. \\
+Endianness & Little-endian byte ordering. \\
+Instruction alignment & Fetch advances in four-byte increments. The I-cache
+requires word-aligned fetches. JALR clears target bit 0, but the core does
+not check the resulting four-byte alignment. \\
+Pipeline & Three stages: IF, ID/EX, WB. In-order issue and completion. \\
+Control flow & Branches and jumps resolve in ID/EX. No branch prediction;
+taken redirects flush the wrong-path IF/ID instruction. \\
+Register file & 32 integer registers, 32 bits each; x0 reads as zero; two
+asynchronous read ports and one synchronous write port. \\
+Privilege & No implemented privilege state, CSRs, trap entry/return or
+interrupts. “M-mode only” describes the intended operating profile, not a
+complete privileged-ISA implementation. \\
+Reset & Active-low asynchronous reset. The IF program counter resets to
+\bits{0x00000000}. \\
+Extensions & M, A, F, D and C are outside the in-order baseline. No MMU,
+multicore support, cache coherence or self-modifying-code support. \\
+\bottomrule
+\end{longtable}
+
+\section{Implemented instruction set}
+\label{sec:isa}
+
+The instruction formats below show the complete 32-bit field placement.
+Bit positions are shown from most significant to least significant. Within
+the operation tables, \textbf{opcode}, \textbf{funct3} and \textbf{funct7}
+select each encoding; the other fields occupy the positions shown in the
+format diagram. A dash means that the bits belong to an immediate or are
+not used to distinguish the listed operation.
+
+\subsection{32-bit instruction formats}
+
+\small
+\begin{longtable}{P{0.12\textwidth}P{0.82\textwidth}}
+\toprule
+\textbf{Format} & \textbf{Instruction word, bits [31:0]} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Format} & \textbf{Instruction word, bits [31:0]} \\
+\midrule
+\endhead
+R-type &
+\bits{[31:25] funct7 \;|\; [24:20] rs2 \;|\; [19:15] rs1 \;|\;
+[14:12] funct3 \;|\; [11:7] rd \;|\; [6:0] opcode} \\
+I-type &
+\bits{[31:20] imm[11:0] \;|\; [19:15] rs1 \;|\; [14:12] funct3 \;|\;
+[11:7] rd \;|\; [6:0] opcode} \\
+S-type &
+\bits{[31:25] imm[11:5] \;|\; [24:20] rs2 \;|\; [19:15] rs1 \;|\;
+[14:12] funct3 \;|\; [11:7] imm[4:0] \;|\; [6:0] opcode} \\
+B-type &
+\bits{[31] imm[12] \;|\; [30:25] imm[10:5] \;|\; [24:20] rs2 \;|\;
+[19:15] rs1 \;|\; [14:12] funct3 \;|\; [11:8] imm[4:1] \;|\;
+[7] imm[11] \;|\; [6:0] opcode} \\
+U-type &
+\bits{[31:12] imm[31:12] \;|\; [11:7] rd \;|\; [6:0] opcode} \\
+J-type &
+\bits{[31] imm[20] \;|\; [30:21] imm[10:1] \;|\; [20] imm[11] \;|\;
+[19:12] imm[19:12] \;|\; [11:7] rd \;|\; [6:0] opcode} \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+I-, S-, B- and J-type immediates are sign-extended. B- and J-type
+displacements have an implicit low zero bit. U-type places the 20-bit
+immediate in bits [31:12] and appends twelve zero bits. Shift-immediate
+operations use \bits{instr[24:20]} as the five-bit shift amount and constrain
+\bits{instr[31:25]} as specified in the table.
+
+\subsection{Register-register integer arithmetic and logic (R-type)}
+
+\small
+\begin{longtable}{P{0.16\textwidth}P{0.15\textwidth}P{0.12\textwidth}P{0.14\textwidth}P{0.34\textwidth}}
+\toprule
+\textbf{Instruction} & \textbf{opcode [6:0]} & \textbf{funct3} & \textbf{funct7} & \textbf{Operation} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Instruction} & \textbf{opcode [6:0]} & \textbf{funct3} & \textbf{funct7} & \textbf{Operation} \\
+\midrule
+\endhead
+\instr{add rd, rs1, rs2} & \bits{0110011} & \bits{000} & \bits{0000000} & \instr{rd = rs1 + rs2} \\
+\instr{sub rd, rs1, rs2} & \bits{0110011} & \bits{000} & \bits{0100000} & \instr{rd = rs1 - rs2} \\
+\instr{sll rd, rs1, rs2} & \bits{0110011} & \bits{001} & \bits{0000000} & Logical left shift by \instr{rs2[4:0]} \\
+\instr{slt rd, rs1, rs2} & \bits{0110011} & \bits{010} & \bits{0000000} & Signed less-than; result is 0 or 1 \\
+\instr{sltu rd, rs1, rs2} & \bits{0110011} & \bits{011} & \bits{0000000} & Unsigned less-than; result is 0 or 1 \\
+\instr{xor rd, rs1, rs2} & \bits{0110011} & \bits{100} & \bits{0000000} & Bitwise exclusive OR \\
+\instr{srl rd, rs1, rs2} & \bits{0110011} & \bits{101} & \bits{0000000} & Logical right shift by \instr{rs2[4:0]} \\
+\instr{sra rd, rs1, rs2} & \bits{0110011} & \bits{101} & \bits{0100000} & Arithmetic right shift by \instr{rs2[4:0]} \\
+\instr{or rd, rs1, rs2} & \bits{0110011} & \bits{110} & \bits{0000000} & Bitwise OR \\
+\instr{and rd, rs1, rs2} & \bits{0110011} & \bits{111} & \bits{0000000} & Bitwise AND \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\subsection{Immediate integer arithmetic and logic (I-type)}
+
+\small
+\begin{longtable}{P{0.18\textwidth}P{0.15\textwidth}P{0.12\textwidth}P{0.18\textwidth}P{0.29\textwidth}}
+\toprule
+\textbf{Instruction} & \textbf{opcode [6:0]} & \textbf{funct3} & \textbf{immediate constraint} & \textbf{Operation} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Instruction} & \textbf{opcode [6:0]} & \textbf{funct3} & \textbf{immediate constraint} & \textbf{Operation} \\
+\midrule
+\endhead
+\instr{addi rd, rs1, imm} & \bits{0010011} & \bits{000} & Sign-extended imm[11:0] & Add \\
+\instr{slti rd, rs1, imm} & \bits{0010011} & \bits{010} & Sign-extended imm[11:0] & Signed less-than \\
+\instr{sltiu rd, rs1, imm} & \bits{0010011} & \bits{011} & Sign-extended imm[11:0] & Unsigned less-than \\
+\instr{xori rd, rs1, imm} & \bits{0010011} & \bits{100} & Sign-extended imm[11:0] & Bitwise exclusive OR \\
+\instr{ori rd, rs1, imm} & \bits{0010011} & \bits{110} & Sign-extended imm[11:0] & Bitwise OR \\
+\instr{andi rd, rs1, imm} & \bits{0010011} & \bits{111} & Sign-extended imm[11:0] & Bitwise AND \\
+\instr{slli rd, rs1, shamt} & \bits{0010011} & \bits{001} & \bits{instr[31:25]=0000000}; shamt=\bits{[24:20]} & Logical left shift \\
+\instr{srli rd, rs1, shamt} & \bits{0010011} & \bits{101} & \bits{instr[31:25]=0000000}; shamt=\bits{[24:20]} & Logical right shift \\
+\instr{srai rd, rs1, shamt} & \bits{0010011} & \bits{101} & \bits{instr[31:25]=0100000}; shamt=\bits{[24:20]} & Arithmetic right shift \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\subsection{Upper immediates, jumps and branches}
+
+\small
+\begin{longtable}{P{0.19\textwidth}P{0.15\textwidth}P{0.12\textwidth}P{0.18\textwidth}P{0.28\textwidth}}
+\toprule
+\textbf{Instruction} & \textbf{opcode [6:0]} & \textbf{funct3} & \textbf{Format / immediate} & \textbf{Operation} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Instruction} & \textbf{opcode [6:0]} & \textbf{funct3} & \textbf{Format / immediate} & \textbf{Operation} \\
+\midrule
+\endhead
+\instr{lui rd, imm20} & \bits{0110111} & -- & U-type & \instr{rd = imm20 << 12} \\
+\instr{auipc rd, imm20} & \bits{0010111} & -- & U-type & \instr{rd = PC + (imm20 << 12)} \\
+\instr{jal rd, offset} & \bits{1101111} & -- & J-type signed offset & \instr{rd = PC + 4}; target \instr{PC + offset} \\
+\instr{jalr rd, rs1, imm} & \bits{1100111} & \bits{000} & I-type signed imm[11:0] & \instr{rd = PC + 4}; target \instr{(rs1 + imm) \& \textasciitilde 1} \\
+\instr{beq rs1, rs2, offset} & \bits{1100011} & \bits{000} & B-type signed offset & Branch if equal \\
+\instr{bne rs1, rs2, offset} & \bits{1100011} & \bits{001} & B-type signed offset & Branch if not equal \\
+\instr{blt rs1, rs2, offset} & \bits{1100011} & \bits{100} & B-type signed offset & Branch if signed less-than \\
+\instr{bge rs1, rs2, offset} & \bits{1100011} & \bits{101} & B-type signed offset & Branch if signed greater-or-equal \\
+\instr{bltu rs1, rs2, offset} & \bits{1100011} & \bits{110} & B-type signed offset & Branch if unsigned less-than \\
+\instr{bgeu rs1, rs2, offset} & \bits{1100011} & \bits{111} & B-type signed offset & Branch if unsigned greater-or-equal \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\subsection{Loads and stores}
+
+\small
+\begin{longtable}{P{0.2\textwidth}P{0.15\textwidth}P{0.12\textwidth}P{0.12\textwidth}P{0.33\textwidth}}
+\toprule
+\textbf{Instruction} & \textbf{opcode [6:0]} & \textbf{funct3} & \textbf{Format} & \textbf{Operation} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Instruction} & \textbf{opcode [6:0]} & \textbf{funct3} & \textbf{Format} & \textbf{Operation} \\
+\midrule
+\endhead
+\instr{lb rd, imm(rs1)} & \bits{0000011} & \bits{000} & I-type & Load byte, sign-extend \\
+\instr{lh rd, imm(rs1)} & \bits{0000011} & \bits{001} & I-type & Load halfword, sign-extend \\
+\instr{lw rd, imm(rs1)} & \bits{0000011} & \bits{010} & I-type & Load word \\
+\instr{lbu rd, imm(rs1)} & \bits{0000011} & \bits{100} & I-type & Load byte, zero-extend \\
+\instr{lhu rd, imm(rs1)} & \bits{0000011} & \bits{101} & I-type & Load halfword, zero-extend \\
+\instr{sb rs2, imm(rs1)} & \bits{0100011} & \bits{000} & S-type & Store low 8 bits of \instr{rs2} \\
+\instr{sh rs2, imm(rs1)} & \bits{0100011} & \bits{001} & S-type & Store low 16 bits of \instr{rs2} \\
+\instr{sw rs2, imm(rs1)} & \bits{0100011} & \bits{010} & S-type & Store 32 bits of \instr{rs2} \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+For S-type instructions, \bits{imm[11:5]} occupies bits [31:25] and
+\bits{imm[4:0]} occupies bits [11:7]. The effective address is
+\bits{rs1 + sign-extended imm}. For loads, the destination is encoded in
+\bits{rd[11:7]} and the signed 12-bit offset is in \bits{instr[31:20]}.
+End-to-end data-access compliance is limited by the D-cache implementation
+described in Section~\ref{sec:memory}.
+
+\subsection{Unimplemented standard instructions}
+\label{sec:unsupported}
+
+The following standard instructions are listed as ISA references or future
+extensions, but are not implemented by the in-order baseline. Names only
+are shown here; their encoding is intentionally omitted. Unsupported
+instructions do not invoke architectural traps in the current core.
+
+\begin{longtable}{P{0.19\textwidth}P{0.72\textwidth}}
+\toprule
+\textbf{Extension / group} & \textbf{Instruction names} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Extension / group} & \textbf{Instruction names (continued)} \\
+\midrule
+\endhead
+RV32I system / memory ordering &
+\instr{ecall}, \instr{ebreak}, \instr{fence}, \instr{fence.i},
+\instr{csrrw}, \instr{csrrs}, \instr{csrrc}, \instr{csrrwi},
+\instr{csrrsi}, \instr{csrrci} \\
+RV64I / RV128I reference &
+\instr{addiw}, \instr{slliw}, \instr{srliw}, \instr{sraiw},
+\instr{addw}, \instr{subw}, \instr{sllw}, \instr{srlw}, \instr{sraw},
+\instr{ld}, \instr{lwu}, \instr{sd} \\
+M (integer multiply/divide) &
+\instr{mul}, \instr{mulh}, \instr{mulhsu}, \instr{mulhu},
+\instr{div}, \instr{divu}, \instr{rem}, \instr{remu},
+\instr{mulw}, \instr{divw}, \instr{divuw}, \instr{remw}, \instr{remuw} \\
+A (atomic) &
+\instr{lr.w}, \instr{sc.w}, \instr{amoswap.w}, \instr{amoadd.w},
+\instr{amoxor.w}, \instr{amoand.w}, \instr{amoor.w}, \instr{amomin.w},
+\instr{amomax.w}, \instr{amominu.w}, \instr{amomaxu.w},
+\instr{lr.d}, \instr{sc.d}, \instr{amoswap.d}, \instr{amoadd.d},
+\instr{amoxor.d}, \instr{amoand.d}, \instr{amoor.d}, \instr{amomin.d},
+\instr{amomax.d}, \instr{amominu.d}, \instr{amomaxu.d} \\
+F (single-precision floating point) &
+\instr{flw}, \instr{fsw}, \instr{fmadd.s}, \instr{fmsub.s},
+\instr{fnmsub.s}, \instr{fnmadd.s}, \instr{fadd.s}, \instr{fsub.s},
+\instr{fmul.s}, \instr{fdiv.s}, \instr{fsqrt.s}, \instr{fsgnj.s},
+\instr{fsgnjn.s}, \instr{fsgnjx.s}, \instr{fmin.s}, \instr{fmax.s},
+\instr{fcvt.w.s}, \instr{fcvt.wu.s}, \instr{fmv.x.w}, \instr{feq.s},
+\instr{flt.s}, \instr{fle.s}, \instr{fclass.s}, \instr{fcvt.s.w},
+\instr{fcvt.s.wu}, \instr{fmv.w.x}, \instr{fcvt.l.s},
+\instr{fcvt.lu.s}, \instr{fcvt.s.l}, \instr{fcvt.s.lu} \\
+D (double-precision floating point) &
+\instr{fld}, \instr{fsd}, \instr{fmadd.d}, \instr{fmsub.d},
+\instr{fnmsub.d}, \instr{fnmadd.d}, \instr{fadd.d}, \instr{fsub.d},
+\instr{fmul.d}, \instr{fdiv.d}, \instr{fsqrt.d}, \instr{fsgnj.d},
+\instr{fsgnjn.d}, \instr{fsgnjx.d}, \instr{fmin.d}, \instr{fmax.d},
+\instr{fcvt.s.d}, \instr{fcvt.d.s}, \instr{feq.d}, \instr{flt.d},
+\instr{fle.d}, \instr{fclass.d}, \instr{fcvt.w.d}, \instr{fcvt.wu.d},
+\instr{fcvt.d.w}, \instr{fcvt.d.wu}, \instr{fcvt.l.d},
+\instr{fcvt.lu.d}, \instr{fcvt.d.l}, \instr{fcvt.d.lu},
+\instr{fmv.x.d}, \instr{fmv.d.x} \\
+C (compressed) &
+\instr{c.addi4spn}, \instr{c.lw}, \instr{c.sw}, \instr{c.nop},
+\instr{c.addi}, \instr{c.jal}, \instr{c.addiw}, \instr{c.li},
+\instr{c.addi16sp}, \instr{c.lui}, \instr{c.srli}, \instr{c.srai},
+\instr{c.andi}, \instr{c.sub}, \instr{c.xor}, \instr{c.or}, \instr{c.and},
+\instr{c.subw}, \instr{c.addw}, \instr{c.j}, \instr{c.beqz},
+\instr{c.bnez}, \instr{c.slli}, \instr{c.lwsp}, \instr{c.jr},
+\instr{c.mv}, \instr{c.ebreak}, \instr{c.jalr}, \instr{c.add},
+\instr{c.swsp}, \instr{c.ld}, \instr{c.sd}, \instr{c.ldsp},
+\instr{c.sdsp} \\
+Zicsr / Zifencei & \instr{csrrw}, \instr{csrrs}, \instr{csrrc},
+\instr{csrrwi}, \instr{csrrsi}, \instr{csrrci}, \instr{fence.i} \\
+Privileged ISA reference &
+\instr{mret}, \instr{sret}, \instr{wfi}, \instr{sfence.vma},
+\instr{hfence.vvma}, \instr{hfence.gvma} \\
+\bottomrule
+\end{longtable}
+
+Assembler pseudo-instructions such as \instr{li}, \instr{mv},
+\instr{nop}, \instr{j} and \instr{ret} are not additional hardware
+instructions: a toolchain expands them into base instructions.
+
+\section{In-order execution microarchitecture}
+\label{sec:inorder}
+
+\subsection{Datapath overview}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[archbox,text width=2.7cm,minimum height=1.15cm] (if) at (0,0)
+    {\textbf{IF}\\PC, redirect mux\\Instruction cache};
+  \node[smallbox,text width=1.65cm] (ifid) at (3.15,0)
+    {\textbf{IF/ID}\\instruction, PC, valid};
+  \node[archbox,text width=3.05cm,minimum height=1.15cm] (idex) at (6.65,0)
+    {\textbf{ID/EX}\\decode, operands, forwarding\\ALU, branch/jump, address generation};
+  \node[smallbox,text width=1.8cm] (idwb) at (10.45,0)
+    {\textbf{ID/EX--WB}\\registered result and memory controls};
+  \node[archbox,text width=2.7cm,minimum height=1.15cm] (wb) at (14.0,0)
+    {\textbf{WB}\\data-cache controller\\load/result selection};
+  \node[queuebox,text width=2.6cm] (rf) at (6.65,-2.35)
+    {\textbf{Integer register file}\\2 read ports, 1 write port; x0 = 0};
+  \node[smallbox,text width=2.1cm] (arb) at (13.95,-2.35)
+    {I/D arbitration\\one outstanding transfer};
+  \node[queuebox,text width=2.45cm] (ram) at (13.95,-4.0)
+    {Unified sparse RAM\\behavioral model};
+
+  \draw[flow] (if.east) -- node[above,font=\scriptsize]{fetch} (ifid.west);
+  \draw[flow] (ifid.east) -- node[above,font=\scriptsize]{instruction} (idex.west);
+  \draw[flow] (idex.east) -- node[above,font=\scriptsize]{registered payload} (idwb.west);
+  \draw[flow] (idwb.east) -- node[above,font=\scriptsize]{memory / write-back} (wb.west);
+  \draw[feedback] (rf.north) -- ++(0,0.5) -| node[pos=0.78,left,font=\scriptsize]{source operands} (idex.south);
+  \draw[feedback] (wb.south) -- ++(0,-0.45) -| node[pos=0.22,below,font=\scriptsize]{register write-back} (rf.east);
+  \draw[control] (idex.north) -- ++(0,0.65) -| node[pos=0.77,above,font=\scriptsize]{taken redirect to PC} (if.north);
+  \draw[control] (wb.south) -- ++(0,-0.48) -| node[pos=0.77,below,font=\scriptsize]{memory stall} (idex.south);
+  \draw[flow] (if.south) -- ++(0,-0.48) -| node[pos=0.28,left,font=\scriptsize]{I-side} (arb.north);
+  \draw[flow] (wb.south) -- ++(0,-0.72) -| node[pos=0.22,right,font=\scriptsize]{D-side} (arb.north);
+  \draw[flow] (arb.south) -- node[right,font=\scriptsize]{shared backing store} (ram.north);
+
+  \node[stage] at (0,-1.05) {IF};
+  \node[stage] at (6.65,-1.05) {ID/EX};
+  \node[stage] at (14.0,-1.05) {WB};
+\end{tikzpicture}
+\caption{In-order core datapath and integrated memory path. The diagram is
+functional, not to scale; local stage registers and handshake details are
+condensed.}
+\label{fig:inorder}
+\end{figure}
+
+\subsection{Module hierarchy and responsibilities}
+
+\begin{description}[leftmargin=2.4cm,style=nextline]
+  \item[\sourcepath{InOrderExecution/riscv_top.sv}]
+  Integration wrapper. Instantiates the core, arbitrates its I-side and
+  D-side memory requests, and connects them to one shared behavioral RAM.
+  When both request together, D-side has fixed priority.
+
+  \item[\sourcepath{InOrderExecution/riscv.sv}]
+  Core integration. Connects IF, ID/EX, WB and the register file; implements
+  source-register selection, EX-to-EX and WB-to-EX forwarding, and the
+  load-use interlock.
+
+  \item[\sourcepath{InOrderExecution/riscv_if_stage.sv}]
+  Owns the PC and IF/ID state, requests instructions from the I-cache,
+  holds fetch during a cache miss or stall, and applies redirects/flushes.
+
+  \item[\sourcepath{InOrderExecution/riscv_id_ex_stage.sv}]
+  Decodes supported opcodes and function fields, extracts immediates,
+  executes integer operations, resolves branches/jumps, and registers the
+  result and memory-request controls toward WB.
+
+  \item[\sourcepath{InOrderExecution/riscv_wb_stage.sv}]
+  Selects the ALU/PC or load result, blocks writes to x0, drives the
+  register-file write interface and contains the D-cache controller.
+
+  \item[\sourcepath{InOrderExecution/riscv_regfile.sv}]
+  Thirty-two 32-bit architectural integer registers; asynchronous reads,
+  synchronous write and a constant-zero x0.
+
+  \item[ALU modules]
+  \sourcepath{InOrderExecution/riscv_alu_addsub.sv},
+  \sourcepath{InOrderExecution/riscv_alu_logic.sv},
+  \sourcepath{InOrderExecution/riscv_alu_shift.sv} and
+  \sourcepath{InOrderExecution/riscv_alu_compare.sv} provide the
+  combinational integer datapath operations.
+\end{description}
+
+\subsection{Pipeline control}
+
+The core has no branch predictor. Conditional branches and jumps are
+resolved in ID/EX; a taken redirect updates the PC and flushes the current
+IF/ID instruction. The bypass network selects the more recent EX result
+ahead of the WB result. A load-use comparison inserts a bubble when the
+previous load destination matches either encoded source field; it is
+conservative and is not qualified by whether the following opcode actually
+uses each field.
+
+The WB D-cache controller can stall the IF/ID and ID/EX state while a
+multi-cycle access runs. I-cache misses independently hold fetch until a
+line refill completes. The datapath is single-issue and in order; no
+speculative execution, reorder buffer or architectural exception recovery
+is present in this core.
+
+\section{Out-of-order execution microarchitecture}
+\label{sec:ooo}
+
+\subsection{Experimental status}
+
+The OOO tree contains a Tomasulo-style datapath for exploring instruction
+queues, register renaming and result collection. Its integration is
+incomplete and it is not the architectural baseline. In particular,
+unconditional decode/allocation, missing coordinated back-pressure, a
+nonfunctional full-ROB retirement path, and lack of speculative branch
+recovery prevent treating it as a complete out-of-order processor.
+
+\subsection{Datapath overview}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[archbox,text width=2.3cm] (fetch) at (0,0)
+    {\textbf{Fetch}\\PC and I-cache\\(shared IF stage)};
+  \node[archbox,text width=2.5cm] (decode) at (3.2,0)
+    {\textbf{Decode / rename}\\instruction class\\source tags and ROB tag};
+  \node[queuebox,text width=2.7cm,minimum height=1.25cm] (rs) at (6.8,0)
+    {\textbf{Reservation stations}\\per-FU queues\\operand values or tags};
+  \node[archbox,text width=2.75cm,minimum height=1.25cm] (fu) at (10.4,0)
+    {\textbf{Execution units}\\ADD, SUB, SHIFT\\BITWISE, COMPARE\\BRANCH, JUMP, MEMORY};
+  \node[queuebox,text width=2.35cm] (rob) at (14.0,0)
+    {\textbf{Reorder buffer}\\result entries\\in-order commit logic};
+  \node[smallbox,text width=2.55cm] (rat) at (3.2,-2.25)
+    {\textbf{Tomasulo RF / RAT}\\architectural values\\rename tags};
+  \node[smallbox,text width=2.8cm] (memory) at (10.4,-2.25)
+    {\textbf{Local memory FU model}\\byte-addressable behavioral store};
+  \node[smallbox,text width=2.55cm] (bus) at (7.0,-3.95)
+    {FU result buses\\tagged completion / wake-up};
+
+  \draw[flow] (fetch.east) -- node[above,font=\scriptsize]{instruction, PC} (decode.west);
+  \draw[flow] (decode.east) -- node[above,font=\scriptsize]{class dispatch} (rs.west);
+  \draw[flow] (rs.east) -- node[above,font=\scriptsize]{ready operands} (fu.west);
+  \draw[flow] (fu.east) -- node[above,font=\scriptsize]{result + tag} (rob.west);
+  \draw[feedback] (rat.north) -- node[left,font=\scriptsize]{values / producer tags} (decode.south);
+  \draw[feedback] (rob.south) -- ++(0,-0.4) -| node[pos=0.8,below,font=\scriptsize]{commit and rename-table update} (rat.east);
+  \draw[feedback] (fu.south) -- node[right,font=\scriptsize]{load/store execution} (memory.north);
+  \draw[feedback] (fu.south) -- ++(0,-0.75) -| (bus.east);
+  \draw[feedback] (bus.north) -- ++(0,0.45) -| node[pos=0.74,above,font=\scriptsize]{operand wake-up} (rs.south);
+  \draw[control] (fu.north) -- ++(0,0.62) -| node[pos=0.76,above,font=\scriptsize]{branch/jump redirect; recovery absent} (fetch.north);
+\end{tikzpicture}
+\caption{Experimental Tomasulo-style structure present in the OOO RTL.
+The functional-unit result paths and queue-control limitations are not
+hidden by the conceptual arrangement.}
+\label{fig:ooo}
+\end{figure}
+
+\subsection{Module hierarchy and current behavior}
+
+\begin{description}[leftmargin=2.7cm,style=nextline]
+  \item[\sourcepath{OOOExecution/riscv.sv}]
+  Reuses the instruction-fetch stage and connects it to the OOO ID/EX
+  implementation. Its data-side AHB outputs are tied inactive; the
+  memory functional unit uses its own behavioral memory.
+
+  \item[\sourcepath{OOOExecution/riscv_id_ex_stage.sv}]
+  Instantiates Tomasulo dispatch and eight execution classes: ADD,
+  SUB, SHIFT, BITWISE, COMPARE, BRANCH, JUMP and MEMORY. It provides
+  combinational ALU/branch/jump completion, exports redirect indications,
+  and connects loads to the local memory model.
+
+  \item[\sourcepath{OOOExecution/tomasulo_top.sv}]
+  Decodes the instruction class, connects the reorder buffer, renaming
+  register file and per-class reservation-station banks, and collects
+  functional-unit results. Defaults are eight FU classes, an eight-entry
+  ROB and four reservation-station entries per class.
+
+  \item[\sourcepath{OOOExecution/tomasulo_RF.sv}]
+  Holds architectural register values and per-register ROB rename tags.
+  Operand reads return either a value or a producing tag.
+
+  \item[\sourcepath{OOOExecution/tomasulo_RS_top.sv}] and
+  \sourcepath{OOOExecution/tomasulo_RS.sv}
+  Implement per-class operand queues, tag-based wake-up, ready selection
+  and dispatch to the associated execution unit.
+
+  \item[\sourcepath{OOOExecution/tomasulo_ROB.sv}]
+  Collects tagged functional-unit results and attempts in-order retirement.
+  The present allocation/retirement control is incomplete: there is no
+  coordinated issue-valid handshake, and the full condition is not released
+  by a working retirement/free-entry mechanism.
+
+  \item[Functional units]
+  \sourcepath{OOOExecution/riscv_fu_branch.sv},
+  \sourcepath{OOOExecution/riscv_fu_jump.sv} and
+  \sourcepath{OOOExecution/riscv_fu_memory.sv} implement control-flow and
+  memory operations; the ALU units are shared from the in-order tree.
+\end{description}
+
+\subsection{Important limitations}
+
+\begin{itemize}
+  \item The decode path does not use a valid/ready allocation handshake to
+  coordinate the ROB, RAT and reservation stations. A full station may
+  reject an instruction, but upstream issue is not stopped or retried as a
+  single transaction.
+  \item Source and destination register fields are read and renamed
+  unconditionally; instruction-specific operand and destination usage is
+  not fully qualified.
+  \item Functional-unit acceptance is assumed when a reservation station
+  dispatches. There is no general FU back-pressure protocol.
+  \item Branch and jump results can drive the fetch redirect, but younger
+  instructions already in flight are not squashed or recovered through
+  ROB-ordered speculation.
+  \item Stores update the local memory at execution rather than retirement.
+  This does not provide precise rollback or architectural memory ordering.
+  \item The ROB commit outputs are not integrated into a complete top-level
+  architectural retirement interface.
+\end{itemize}
+
+These are functional completeness constraints, not optional performance
+trade-offs. The OOO RTL should be treated as an experimental implementation
+until issue, retirement, redirect recovery, memory ordering and
+self-checking end-to-end tests are complete.
+
+\section{Memory subsystem and address map}
+\label{sec:memory}
+
+\subsection{Integrated in-order instruction cache}
+
+The active IF stage instantiates \sourcepath{riscv_icache.sv}; the legacy
+\sourcepath{riscv_imem.sv} is not on the integrated top-level path.
+The default I-cache is direct-mapped, with 128 lines and eight 32-bit words
+per line (4 KiB total, 32 bytes per line). A valid bit and tag are stored
+per line and valid bits clear on reset. A hit returns the selected word;
+a miss issues one full-line refill over the I-side interface and holds the
+fetch PC/IF-ID state until completion.
+
+There is no software invalidation, coherence with the D-cache, or
+\instr{fence.i} implementation. Self-modifying code is therefore outside
+the supported baseline.
+The stated geometry is the default configuration; the address slices and
+line-width parameter relationships in the RTL are not fully general, so
+non-default cache/bus geometries are not implied to work.
+
+\subsection{Integrated in-order data-cache path}
+
+The WB stage connects \sourcepath{riscv_dcache_ctrl.sv} to
+\sourcepath{set_associative_cache.sv}. The default nominal geometry is
+eight sets by four ways, one 32-bit word per block: 128 bytes total. The
+set index is \bits{addr[4:2]}, and the tag is \bits{addr[31:5]}. Way 3 is
+used as the dirty-eviction candidate in the current shift-chain storage;
+this is not a complete or verified LRU implementation.
+
+The controller extracts and sign/zero-extends byte and halfword loads;
+\instr{sb} and \instr{sh} use read-modify-write, while \instr{sw} writes a
+full word. Accesses may stall the pipeline while the cache controller
+services a request. A read miss can return data directly from the bus, but
+the current cache instance disables refill into the way array, so repeated
+loads can miss again. Stores can populate/update the data cache.
+
+\begin{quote}
+\small\color{warn}
+\textbf{Compliance status.} The D-cache RTL has no per-way valid bits, so
+zero-initialized tags can create false hits. The shift-chain update and
+way-3 eviction behavior need further validation. There are no reliable
+misalignment checks; halfword selection depends on address bit 1 and word
+selection ignores the low two address bits. The load/store datapath is
+present, but end-to-end data-memory correctness is not established by the
+current RTL.
+\end{quote}
+
+\subsection{Unified behavioral backing RAM}
+
+\sourcepath{riscv_top.sv} connects both caches through a single arbiter to
+\sourcepath{riscv_ahb_ram_slave.sv} and \sourcepath{riscv_ram_sparse.sv}.
+The modeled address width is 32-bit byte-addressed, giving a logical flat
+space from \bits{0x00000000} through \bits{0xFFFFFFFF}. Sparse storage is
+allocated by cache-line address; unallocated locations read as zero.
+Instruction fetches and data accesses share this backing store, but the
+separate caches have no coherence mechanism.
+
+There is no implemented ROM/RAM/peripheral region map or address decoder
+in this integrated top: the flat sparse model accepts the address space
+rather than defining separate memory-mapped devices. The \bits{BOOT\_WORDS}
+parameter defaults to 1024 words (4 KiB), but in the current
+\sourcepath{riscv_ram_sparse.sv} the boot-file path is a local empty string.
+Consequently, the integrated top does not currently load the
+\sourcepath{imem_hex_file.hex} file through an externally configurable
+boot-image parameter; unallocated instruction memory reads as zero unless
+initialized by another testbench mechanism.
+
+\begin{quote}
+\small\color{warn}
+\textbf{Integration blocker in the inspected RTL.} The
+\sourcepath{riscv_ahb_ram_slave.sv} instance connects \bits{hready\_o} and
+\bits{hresp\_o} ports on \sourcepath{riscv_ram_sparse.sv}, but the sparse
+module's declared interface exposes only \bits{rdata\_o}. Its current
+combinational read block is also empty. The RAM/response interface must be
+made consistent and verified before the integrated top can be considered
+buildable or its memory behavior relied upon.
+\end{quote}
+
+\begin{longtable}{P{0.23\textwidth}P{0.68\textwidth}}
+\toprule
+\textbf{Address / region} & \textbf{Current integrated behavior} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Address / region} & \textbf{Current integrated behavior (continued)} \\
+\midrule
+\endhead
+\bits{0x00000000} reset address & The IF PC resets here. No reset-vector
+parameter exists in the in-order core. \\
+\bits{0x00000000--0xFFFFFFFF} logical space & 32-bit byte-addressable
+sparse behavioral backing RAM. Unallocated reads return zero; this is not
+a physical address map or an ASIC memory implementation. \\
+\bits{0x00000000--0x00000FFF} nominal boot window & 1024 words when
+\bits{BOOT\_WORDS=1024}; no HEX preload is active in the present integrated
+configuration. This is not a separately decoded ROM region. \\
+MMIO / peripherals & No peripheral ranges or memory-mapped devices are
+defined by the integrated \sourcepath{riscv_top} path. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Legacy and alternative memory modules}
+
+\sourcepath{riscv_imem.sv}, \sourcepath{riscv_dmem.sv},
+\sourcepath{riscv_ahb_imem_slave.sv}, \sourcepath{riscv_ahb_dmem_slave.sv},
+\sourcepath{memory_wrapper.sv}, \sourcepath{ram.sv} and
+\sourcepath{cdc_sync_2ff.sv} are present as alternative/legacy modules;
+they do not define the active \sourcepath{riscv_top} memory path. The
+dual-clock wrapper and its synchronizers are not instantiated in the
+current single-clock integration.
+
+\section{Bus interface}
+\label{sec:bus}
+
+The in-order \sourcepath{riscv} core exposes two reduced AHB-like master
+interfaces. The instruction side is read-only. The data side supports
+reads and writes. Both carry line-wide data; with default parameters the
+payload is 256 bits (eight 32-bit words).
+
+\begin{longtable}{P{0.19\textwidth}P{0.34\textwidth}P{0.35\textwidth}}
+\toprule
+\textbf{Signal} & \textbf{I-side} & \textbf{D-side} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Signal} & \textbf{I-side (continued)} & \textbf{D-side (continued)} \\
+\midrule
+\endhead
+\bits{HADDR} & 32-bit refill line address & 32-bit refill / write-back line address \\
+\bits{HTRANS} & IDLE or NONSEQ & IDLE or NONSEQ \\
+\bits{HWRITE} & Tied low & Indicates read or write-back \\
+\bits{HSIZE} & Line transfer size & Line transfer size \\
+\bits{HRDATA} & Refilled instruction line & Refilled data line \\
+\bits{HWDATA} & Not used & Line-width payload; selected word lane is used by RAM \\
+\bits{HREADY} & Wait/completion indication & Wait/completion indication \\
+\bits{HRESP} & Returned, not acted on & Returned, not acted on \\
+\bottomrule
+\end{longtable}
+
+The integrated wrapper accepts at most one outstanding transaction. When
+idle, it gives D-side requests fixed priority over I-side requests; a
+continuous D-side stream can delay instruction fetch. The sparse RAM
+responds with zero wait states at the slave model. HRESP is not converted
+into an exception, and no timeout or bus-fault trap is implemented.
+
+This interface is a project-specific reduced protocol, not a verified
+general AHB-Lite implementation. It omits burst, protection, lock and
+multiple-outstanding features. The RAM model uses a simplified sampling
+convention for address and write data rather than fully modeling the
+standard AHB-Lite address/data phase separation. The line-wide transfer
+and HSIZE encoding are implementation-specific and require review before
+connection to a standards-compliant AHB-Lite fabric.
+
+At the \sourcepath{riscv_top} wrapper boundary, only clock, reset, enable
+and the illegal-instruction indication are exposed; the bus is internal to
+the wrapper.
+
+\section{Clock, reset, errors and verification}
+
+\subsection{Clock and reset}
+
+The active integration uses one \bits{clk\_i} clock and asynchronous
+active-low \bits{rst\_ni} reset for pipeline, cache and bus-control
+registers. The in-order PC starts at \bits{0x00000000}. Interrupts,
+privilege state, CSRs and architectural trap entry/return are not
+implemented. Instruction/data access faults, misaligned accesses and bus
+errors do not have a complete trap path.
+
+\subsection{Illegal instructions and control-flow alignment}
+
+The in-order decoder asserts \bits{illegal\_instr\_o} for unsupported
+instruction encodings and inhibits the corresponding register write.
+This output is an indication only; it does not redirect to a handler or
+provide a complete architectural exception record. JALR clears target bit
+0, but four-byte target alignment is not checked. Since compressed
+instructions are absent, this does not implement the complete alignment
+behavior needed to guarantee valid RV32I instruction targets.
+
+\subsection{Verification status and open engineering work}
+
+The repository contains focused RTL testbenches for pipeline, cache,
+Tomasulo and integration components. Their existence is not equivalent to
+a complete end-to-end ISA compliance result. The architectural
+specification identifies the following work as prerequisites for a
+stronger compliance claim:
+
+\begin{itemize}
+  \item Directed checks for every implemented instruction and signed,
+  unsigned, immediate and shift-boundary cases.
+  \item Forwarding priority, x0 protection, load-use hazards and
+  load-to-writeback metadata preservation.
+  \item I-cache reset, hit/miss, conflict, refill and wait-state coverage.
+  \item D-cache valid-bit behavior, refill, repeated reads, partial stores,
+  dirty eviction, stalls and alignment cases.
+  \item Simultaneous I/D requests, arbitration fairness and stable bus
+  signals during wait states.
+  \item Negative tests for illegal instructions, misalignment and HRESP.
+  \item A synthesizable memory implementation and a defined ROM/RAM/
+  peripheral map before ASIC integration.
+  \item For OOO: coordinated issue/back-pressure, correct rename and
+  destination qualification, ROB allocation/reclamation, precise
+  retirement, branch recovery, ordered stores and self-checking integration
+  tests.
+\end{itemize}
+
+No measured frequency, area, power or implementation-flow result is
+asserted here. Any earlier performance targets are goals only and require
+post-synthesis measurement on a defined technology and memory implementation.
+
+\section{RTL reference}
+
+The primary source-of-truth files for this document are:
+
+\begin{itemize}
+  \item Architectural requirements and instruction reference:
+  \sourcepath{Architecture/Specification/RISCV_Processor_Spec_v1.md}.
+  \item In-order integrated core:
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv_top.sv},
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv.sv},
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv_if_stage.sv},
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv_id_ex_stage.sv},
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv_wb_stage.sv}.
+  \item In-order cache and bus model:
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv_icache.sv},
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv_dcache_ctrl.sv},
+  \sourcepath{source/sv/rtl/InOrderExecution/set_associative_cache.sv},
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv_ahb_ram_slave.sv},
+  \sourcepath{source/sv/rtl/InOrderExecution/riscv_ram_sparse.sv}.
+  \item OOO implementation notes and hierarchy:
+  \sourcepath{source/sv/rtl/OOOExecution/README.md},
+  \sourcepath{source/sv/rtl/OOOExecution/riscv.sv},
+  \sourcepath{source/sv/rtl/OOOExecution/riscv_id_ex_stage.sv},
+  \sourcepath{source/sv/rtl/OOOExecution/tomasulo_top.sv},
+  \sourcepath{source/sv/rtl/OOOExecution/tomasulo_ROB.sv},
+  \sourcepath{source/sv/rtl/OOOExecution/tomasulo_RF.sv},
+  \sourcepath{source/sv/rtl/OOOExecution/tomasulo_RS_top.sv} and
+  \sourcepath{source/sv/rtl/OOOExecution/tomasulo_RS.sv}.
+\end{itemize}
+
+\end{document}
