@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Module      : riscv_wb_stage
 // File        : riscv_wb_stage.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-06-12
 // Version     : v1.0
 //

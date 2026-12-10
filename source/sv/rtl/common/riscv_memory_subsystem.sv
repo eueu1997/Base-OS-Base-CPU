@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : riscv_memory_subsystem
+// File        : riscv_memory_subsystem.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Connects the instruction and data caches to the shared memory bus and RAM.
+// -----------------------------------------------------------------------------
 module riscv_memory_subsystem #(
   parameter int BOOT_WORDS = 1024,
   parameter int LINE_WORDS = 8,

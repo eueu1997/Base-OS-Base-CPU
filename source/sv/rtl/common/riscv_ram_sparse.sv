@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Module      : riscv_ram_sparse
 // File        : riscv_ram_sparse.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-09-07
 // Version     : v1.0
 //

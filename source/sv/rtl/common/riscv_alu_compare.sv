@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Module      : riscv_alu_compare
 // File        : riscv_alu_compare.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-06-12
 // Version     : v1.0
 //

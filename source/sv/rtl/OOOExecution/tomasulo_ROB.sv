@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : tomasulo_ROB
+// File        : tomasulo_ROB.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Tracks issued instructions and commits completed results in order.
+// -----------------------------------------------------------------------------
 module tomasulo_ROB #
   (
     parameter int ROB_SIZE = 8,

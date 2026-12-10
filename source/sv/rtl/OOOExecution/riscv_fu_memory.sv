@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : riscv_fu_memory
+// File        : riscv_fu_memory.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Executes memory operations through the data-cache interface.
+// -----------------------------------------------------------------------------
 module riscv_fu_memory #(
   parameter int ROB_TAG_WIDTH = 3
 ) (

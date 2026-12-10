@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : cache_set
+// File        : cache_set.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Combines cache ways and compares their tags for a cache set.
+// -----------------------------------------------------------------------------
 module cache_set #
   (
   parameter int NUM_SETS = 8,
@@ -14,9 +24,9 @@ module cache_set #
     output logic [BLOCK_SIZE + TAG_SIZE-1:0] data_o,
     output logic miss_o,
     output logic hit_o,
-    input  logic  refill_i,          // 1 = data from RAM refill (dirty=0)
-    input  logic  clear_dirty3_i,    // pulse to clear dirty of way3 after writeback
-    output logic  dirty3_o,          // dirty bit of way3 (LRU eviction candidate)
+    input  logic refill_i,          // 1 = data from RAM refill (dirty=0)
+    input  logic clear_dirty3_i,    // pulse to clear dirty of way3 after writeback
+    output logic dirty3_o,          // dirty bit of way3 (LRU eviction candidate)
     output logic [TAG_SIZE-1:0]   way3_tag_o,
     output logic [BLOCK_SIZE-1:0] way3_data_o
   );
@@ -27,6 +37,7 @@ module cache_set #
   logic [NUM_WAYS-1:0] eq_s;
   logic [NUM_WAYS-1:0] dirty_chain_s;  // dirty bit output from each way
   // decode of way_sel_i into one-hot enable signals for each cache_way
+  // 1ns is necessary in simulation to avoid race conditions with shift chain
   assign #1ns shift_s[0] = we_i ? data_i : data_o;
   // Instantiation of 4 cache_way modules
   cache_way #(
@@ -126,6 +137,7 @@ module cache_set #
       data_s = {BLOCK_SIZE + TAG_SIZE{1'b0}}; // Default value if no match
     end
   end
+  // Register the output data.
   always_ff @(posedge clk_i or negedge rst_n_i) begin
     if (!rst_n_i) begin
       data_o <= {BLOCK_SIZE + TAG_SIZE{1'b0}};

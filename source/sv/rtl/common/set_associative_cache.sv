@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Module      : set_associative_cache
 // File        : set_associative_cache.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-07-23
 // Version     : v1.0
 //
@@ -95,7 +95,7 @@ module set_associative_cache #(
         .en_i           (set_en_s[i]),
         .we_i           (we_i),
         .data_i         (data_i_s),
-        .data_o         (set_data_o_s[i]),
+        .data_o         (set_data_o_s[i]), // Registered
         .miss_o         (miss_s[i]),
         .hit_o          (hit_s[i]),
         .refill_i       (1'b0),
@@ -115,12 +115,16 @@ module set_associative_cache #(
       end
     end
   end
-
+  //////////////////////////////////////////////////////////
+  // LRU WB logic
+  // If the way3 is dirty ( way3 is the LRU eviction candidate), a writeback is needed.
   assign sel_dirty3_s    = set_dirty3_s[set_idx_s];
   assign sel_way3_tag_s  = set_way3_tag_s[set_idx_s];
   assign sel_way3_data_s = set_way3_data_s[set_idx_s];
+  // If the cache is enabled, the set selected by address has a dirty way3 and its tag does not match the current tag, a writeback is needed.
   assign wb_needed_s     = en_i && sel_dirty3_s && (sel_way3_tag_s != tag_s);
-
+  // Select the correct data to return to the CPU based on the set index.
+  // If there was a read miss, cache_wb is set to 1 after RAM read ack is received.
   assign rdata_o = (cache_wb_s) ? RAM_data_i : sel_data_o_s[BLOCK_SIZE-1:0];
   assign hit_o   = |hit_s;
   assign miss_o  = |miss_s;
@@ -199,8 +203,9 @@ module set_associative_cache #(
           end
         end
         read_miss: begin
+          // wait for RAM read ack before proceeding to write the data into the cache and return the read data to CPU
           if (RAM_read_ack_i) begin
-            fsm_state_s <= write;
+            fsm_state_s <= write; // TODO probabilmente questo è sbagliato. non bisogna andare in write, ma in uno stato che genera un write per la cache e mettere in or con il we_i
           end
         end
         write: begin

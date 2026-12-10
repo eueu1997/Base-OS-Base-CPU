@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Interface   : riscv_cache_if
+// File        : riscv_cache_if.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Defines the request and response interface between a core and cache.
+// -----------------------------------------------------------------------------
 interface riscv_cache_if;
   logic        req_valid;
   logic        req_ready;

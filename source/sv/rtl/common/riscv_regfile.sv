@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Module      : riscv_regfile
 // File        : riscv_regfile.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-06-12
 // Version     : v1.0
 //

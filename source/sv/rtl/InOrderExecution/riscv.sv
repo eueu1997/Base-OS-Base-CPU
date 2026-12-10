@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : riscv_io
+// File        : riscv.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Connects the in-order core pipeline stages to the cache interfaces.
+// -----------------------------------------------------------------------------
 module riscv_io # (
     parameter int LINE_WORDS = 8,
   parameter int LINE_LENGTH = 2**LINE_WORDS

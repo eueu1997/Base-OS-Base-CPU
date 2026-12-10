@@ -1,6 +1,6 @@
 // Module      : riscv_fu_branch
 // File        : riscv_fu_branch.sv
-// Author      : GitHub Copilot
+// Author      : Eugenio Ressa
 // Date        : 2026-09-25
 // Version     : v1.1
 // Functionality: Combinational branch model; result is the taken flag, not RF data.

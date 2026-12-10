@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Module      : riscv_ahb_ram_slave
 // File        : riscv_ahb_ram_slave.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-07-29
 // Version     : v1.1
 //

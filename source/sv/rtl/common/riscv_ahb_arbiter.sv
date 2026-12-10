@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : riscv_ahb_arbiter
+// File        : riscv_ahb_arbiter.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Arbitrates instruction and data AHB requests to the memory interface.
+// -----------------------------------------------------------------------------
 module riscv_ahb_arbiter (
   input logic clk_i,
   input logic rst_ni,

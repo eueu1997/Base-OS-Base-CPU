@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : tomasulo_RF
+// File        : tomasulo_RF.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Provides the register file and register renaming state for Tomasulo execution.
+// -----------------------------------------------------------------------------
 module tomasulo_RF #(
   parameter int ROB_SIZE = 8
 )

@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Interface   : riscv_ahb_if
+// File        : riscv-i.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Defines the AHB interface and its master and slave modports.
+// -----------------------------------------------------------------------------
 interface riscv_ahb_if #(
   parameter int LINE_LENGTH = 256
 );

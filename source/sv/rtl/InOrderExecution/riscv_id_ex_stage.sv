@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Module      : riscv_id_ex_stage
 // File        : riscv_id_ex_stage.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-06-12
 // Version     : v1.0
 //

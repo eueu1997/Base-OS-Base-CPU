@@ -1,6 +1,6 @@
 // Module      : tomasulo_RS_top
 // File        : tomasulo_RS_top.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-09-25
 // Version     : v1.1
 // Functionality: Holds operands and dispatches aligned instruction/PC metadata.

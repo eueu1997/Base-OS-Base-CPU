@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : riscv_top
+// File        : riscv_top.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Selects an in-order or out-of-order core and connects the memory subsystem.
+// -----------------------------------------------------------------------------
 module riscv_top #(
   parameter bit USE_OOO = 1'b0,
   parameter int IMEM_WORDS = 1024,

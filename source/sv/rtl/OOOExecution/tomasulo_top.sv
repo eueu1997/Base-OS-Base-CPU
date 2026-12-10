@@ -1,6 +1,6 @@
 // Module      : tomasulo_top
 // File        : tomasulo_top.sv
-// Author      : GitHub Copilot
+// Author      : Eugenio Ressa
 // Date        : 2026-09-24
 // Version     : v1.0
 // Functionality: Connects ROB/RF/RS and dispatches RV32I instructions by FU class.

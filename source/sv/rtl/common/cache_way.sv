@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Module      : cache_way
+// File        : cache_way.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Stores a cache way entry and its associated dirty state.
+// -----------------------------------------------------------------------------
 module cache_way #
   (
   parameter int NUM_SETS = 8,
@@ -23,7 +33,7 @@ module cache_way #
 
   logic [BLOCK_SIZE + TAG_SIZE-1:0] data_s;
   logic dirty_q;
-
+  // Register the input data
   always_ff @(posedge clk_i or negedge rst_n_i) begin
     if(!rst_n_i)begin
       data_s  <= '0;

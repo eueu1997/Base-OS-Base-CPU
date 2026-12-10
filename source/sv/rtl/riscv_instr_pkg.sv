@@ -1,3 +1,13 @@
+// -----------------------------------------------------------------------------
+// Package     : riscv_instr_pkg
+// File        : riscv_instr_pkg.sv
+// Author      : Eugenio Ressa
+// Date        : 2026-12-10
+// Version     : v1.0
+//
+// Functionality
+// - Defines instruction encodings, fields, and decode helpers for the processor.
+// -----------------------------------------------------------------------------
 // RV32I base instruction set:
 // R-type: ADD, SUB, SLL, SLT, SLTU, XOR, SRL, SRA, OR, AND.
 // I-type: ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI,

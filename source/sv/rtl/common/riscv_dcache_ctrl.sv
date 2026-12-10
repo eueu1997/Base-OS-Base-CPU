@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Module      : riscv_dcache_ctrl
 // File        : riscv_dcache_ctrl.sv
-// Author      : spt9pad
+// Author      : Eugenio Ressa
 // Date        : 2026-07-29
 // Version     : v1.0
 //

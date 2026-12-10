@@ -1,6 +1,6 @@
 // Module      : riscv_fu_jump
 // File        : riscv_fu_jump.sv
-// Author      : GitHub Copilot
+// Author      : Eugenio Ressa
 // Date        : 2026-09-25
 // Version     : v1.1
 // Functionality: Combinational JAL/JALR model returning PC+4 and redirect target.

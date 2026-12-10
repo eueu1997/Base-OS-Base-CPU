@@ -124,15 +124,20 @@ for design review, RTL development, verification and integration.
 The primary core is a 32-bit, little-endian RISC-V design with a three-stage,
 in-order datapath: instruction fetch (IF), decode/execute (ID/EX), and
 write-back (WB). The implemented instruction subset is drawn from RV32I.
-The integrated in-order top uses a direct-mapped instruction cache, a
-set-associative data-cache path, reduced AHB-like I/D master interfaces and a
-shared sparse behavioral RAM model.
+A common top level, \sourcepath{common/riscv_top.sv}, selects the in-order
+core (\sourcepath{InOrderExecution/riscv.sv}, module \bits{riscv\_io}) or the
+experimental out-of-order core (\sourcepath{OOOExecution/riscv.sv}, module
+\bits{riscv\_ooo}) through the \bits{USE\_OOO} parameter. Both cores expose
+the same two cache-request interfaces. The common memory subsystem owns a
+direct-mapped instruction cache, a set-associative data-cache controller,
+an AHB arbiter and a sparse behavioral RAM model, so every module that does
+not depend on the execution style lives in the \path{common} directory.
 
-An out-of-order/Tomasulo-style design exists in a separate RTL directory. It
-contains a reorder buffer, register renaming and reservation stations, but
-does not yet implement a complete, back-pressured, precise-commit processor.
-It is not the architectural v1 core and must not be used as evidence that
-the in-order baseline executes out of order.
+The out-of-order/Tomasulo-style design contains a reorder buffer, register
+renaming and reservation stations, but does not yet implement a complete,
+back-pressured, precise-commit processor. It is not the architectural v1
+core and must not be used as evidence that the in-order baseline executes
+out of order.
 
 \subsection{How to read implementation status}
 
@@ -419,6 +424,113 @@ Assembler pseudo-instructions such as \instr{li}, \instr{mv},
 \instr{nop}, \instr{j} and \instr{ret} are not additional hardware
 instructions: a toolchain expands them into base instructions.
 
+\section{Top-level organization and shared modules}
+\label{sec:top}
+
+\subsection{Selectable core and common memory subsystem}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,scale=0.82,transform shape]
+  \node[archbox,text width=2.8cm,minimum height=1.2cm] (io) at (0,1.1)
+    {\textbf{riscv\_io}\\3-stage in-order core};
+  \node[archbox,text width=2.8cm,minimum height=1.2cm] (ooo) at (0,-1.1)
+    {\textbf{riscv\_ooo}\\Tomasulo-style core\\(experimental)};
+  \node[smallbox,text width=2.2cm] (icif) at (4.1,1.1)
+    {\textbf{i\_cache\_if}\\fetch requests};
+  \node[smallbox,text width=2.2cm] (dcif) at (4.1,-1.1)
+    {\textbf{d\_cache\_if}\\load/store requests};
+  \node[archbox,text width=2.3cm] (ic) at (7.6,1.1)
+    {\textbf{I-cache}\\direct-mapped};
+  \node[archbox,text width=2.3cm] (dc) at (7.6,-1.1)
+    {\textbf{D-cache controller}\\set-associative};
+  \node[smallbox,text width=2.0cm] (arb) at (11.0,0)
+    {\textbf{AHB arbiter}\\one outstanding transfer};
+  \node[queuebox,text width=2.3cm] (ram) at (14.2,0)
+    {\textbf{AHB RAM slave}\\sparse behavioral RAM};
+
+  \draw[flow] (io.east) -- (icif.west);
+  \draw[flow] (ooo.east) -- (dcif.west);
+  \draw[flow] (io.south east) -- (dcif.north west);
+  \draw[flow] (ooo.north east) -- (icif.south west);
+  \draw[flow] (icif.east) -- (ic.west);
+  \draw[flow] (dcif.east) -- (dc.west);
+  \draw[flow] (ic.east) -- node[above,font=\scriptsize]{AHB} (arb.north west);
+  \draw[flow] (dc.east) -- node[below,font=\scriptsize]{AHB} (arb.south west);
+  \draw[flow] (arb.east) -- node[above,font=\scriptsize]{AHB} (ram.west);
+
+  \node[font=\scriptsize\itshape] at (0,-2.4) {exactly one core is elaborated, selected by \bits{USE\_OOO}};
+  \draw[dashed,rounded corners] (2.6,2.2) rectangle (15.6,-2.2);
+  \node[font=\scriptsize\bfseries,anchor=south west] at (2.7,-2.15) {riscv\_memory\_subsystem};
+\end{tikzpicture}
+\caption{Common top-level organization. The core selected by
+\bits{USE\_OOO} drives the two cache-request interfaces; the caches, arbiter
+and RAM are shared by both cores and grouped in the common memory
+subsystem module.}
+\label{fig:top}
+\end{figure}
+
+\begin{description}[leftmargin=2.7cm,style=nextline]
+  \item[\sourcepath{common/riscv_top.sv}]
+  Top level. Parameters: \bits{USE\_OOO} (core selection),
+  \bits{IMEM\_WORDS} (boot-image words), \bits{LINE\_WORDS},
+  \bits{LINE\_LENGTH} and \bits{IMEM\_HEX\_FILE} (boot image). Ports are
+  \bits{clk\_i}, \bits{rst\_ni}, \bits{en\_i} and \bits{illegal\_instr\_o};
+  the cache and bus interfaces are internal.
+
+  \item[\sourcepath{common/riscv_memory_subsystem.sv}]
+  Instantiates the I-cache, the D-cache controller, the AHB arbiter and the
+  RAM slave, and connects them through the interfaces below.
+
+  \item[\sourcepath{common/riscv-i.sv} (\bits{riscv\_ahb\_if})]
+  AHB master/slave interface: \bits{HADDR}, \bits{HTRANS}, \bits{HWRITE},
+  \bits{HSIZE}, line-wide \bits{HWDATA} and \bits{HRDATA}, \bits{HREADY}
+  and \bits{HRESP}, with \bits{master} and \bits{slave} modports.
+
+  \item[\sourcepath{common/riscv_cache_if.sv} (\bits{riscv\_cache\_if})]
+  Core-to-cache request/response interface with \bits{core} and
+  \bits{cache} modports (Section~\ref{sec:bus}).
+
+  \item[\sourcepath{common/riscv_ahb_arbiter.sv}]
+  Merges the I-side and D-side AHB masters onto one memory-side interface.
+\end{description}
+
+\subsection{Modules shared by both cores}
+
+\begin{longtable}{P{0.42\textwidth}P{0.5\textwidth}}
+\toprule
+\textbf{Module (directory \path{common})} & \textbf{Role} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Module} & \textbf{Role (continued)} \\
+\midrule
+\endhead
+\sourcepath{riscv_if_stage.sv} & Fetch stage: PC, IF/ID state, redirect and
+flush handling; used by both cores through the I-cache interface. \\
+\sourcepath{riscv_regfile.sv} & 32$\times$32-bit integer register file
+(in-order core). \\
+\sourcepath{riscv_alu_addsub.sv}, \sourcepath{riscv_alu_logic.sv},
+\sourcepath{riscv_alu_shift.sv}, \sourcepath{riscv_alu_compare.sv} &
+Combinational integer datapath operations, used by both ID/EX
+implementations. \\
+\sourcepath{riscv_icache.sv} & Direct-mapped instruction cache. \\
+\sourcepath{riscv_dcache_ctrl.sv}, \sourcepath{set_associative_cache.sv},
+\sourcepath{cache_set.sv}, \sourcepath{cache_way.sv} & Data-cache controller
+and set-associative storage. \\
+\sourcepath{riscv_ahb_arbiter.sv} & Bus arbitration. \\
+\sourcepath{riscv_ahb_ram_slave.sv}, \sourcepath{riscv_ram_sparse.sv} &
+AHB RAM slave and sparse behavioral storage. \\
+\bottomrule
+\end{longtable}
+
+Core-specific modules remain in their own directories:
+\path{InOrderExecution} holds \sourcepath{riscv.sv},
+\sourcepath{riscv_id_ex_stage.sv} and \sourcepath{riscv_wb_stage.sv}
+(plus the obsolete \sourcepath{riscv_top.sv}, module
+\bits{riscv\_inorder\_top\_legacy}); \path{OOOExecution} holds the Tomasulo
+modules and functional units.
+
 \section{In-order execution microarchitecture}
 \label{sec:inorder}
 
@@ -440,9 +552,9 @@ instructions: a toolchain expands them into base instructions.
   \node[queuebox,text width=2.6cm] (rf) at (6.65,-2.35)
     {\textbf{Integer register file}\\2 read ports, 1 write port; x0 = 0};
   \node[smallbox,text width=2.1cm] (arb) at (13.95,-2.35)
-    {I/D arbitration\\one outstanding transfer};
+    {Cache interfaces\\to shared memory subsystem};
   \node[queuebox,text width=2.45cm] (ram) at (13.95,-4.0)
-    {Unified sparse RAM\\behavioral model};
+    {I-cache, D-cache controller,\\AHB arbiter, sparse RAM};
 
   \draw[flow] (if.east) -- node[above,font=\scriptsize]{fetch} (ifid.west);
   \draw[flow] (ifid.east) -- node[above,font=\scriptsize]{instruction} (idex.west);
@@ -454,34 +566,32 @@ instructions: a toolchain expands them into base instructions.
   \draw[control] (wb.south) -- ++(0,-0.48) -| node[pos=0.77,below,font=\scriptsize]{memory stall} (idex.south);
   \draw[flow] (if.south) -- ++(0,-0.48) -| node[pos=0.28,left,font=\scriptsize]{I-side} (arb.north);
   \draw[flow] (wb.south) -- ++(0,-0.72) -| node[pos=0.22,right,font=\scriptsize]{D-side} (arb.north);
-  \draw[flow] (arb.south) -- node[right,font=\scriptsize]{shared backing store} (ram.north);
+  \draw[flow] (arb.south) -- node[right,font=\scriptsize]{AHB (common)} (ram.north);
 
   \node[stage] at (0,-1.05) {IF};
   \node[stage] at (6.65,-1.05) {ID/EX};
   \node[stage] at (14.0,-1.05) {WB};
 \end{tikzpicture}
-\caption{In-order core datapath and integrated memory path. The diagram is
-functional, not to scale; local stage registers and handshake details are
-condensed.}
+\caption{In-order core datapath and its connection to the common memory
+subsystem. The diagram is functional, not to scale; local stage registers
+and handshake details are condensed.}
 \label{fig:inorder}
 \end{figure}
 
 \subsection{Module hierarchy and responsibilities}
 
 \begin{description}[leftmargin=2.4cm,style=nextline]
-  \item[\sourcepath{InOrderExecution/riscv_top.sv}]
-  Integration wrapper. Instantiates the core, arbitrates its I-side and
-  D-side memory requests, and connects them to one shared behavioral RAM.
-  When both request together, D-side has fixed priority.
+  \item[\sourcepath{InOrderExecution/riscv.sv} (\bits{riscv\_io})]
+  Core integration. Connects IF, ID/EX, WB and the register file; exposes
+  \bits{i\_cache\_if} and \bits{d\_cache\_if} toward the memory subsystem;
+  implements source-register selection, EX-to-EX and WB-to-EX forwarding,
+  and the load-use interlock. The instruction-side interface is driven by
+  the IF stage and the data-side interface by the WB stage.
 
-  \item[\sourcepath{InOrderExecution/riscv.sv}]
-  Core integration. Connects IF, ID/EX, WB and the register file; implements
-  source-register selection, EX-to-EX and WB-to-EX forwarding, and the
-  load-use interlock.
-
-  \item[\sourcepath{InOrderExecution/riscv_if_stage.sv}]
-  Owns the PC and IF/ID state, requests instructions from the I-cache,
-  holds fetch during a cache miss or stall, and applies redirects/flushes.
+  \item[\sourcepath{common/riscv_if_stage.sv}]
+  Owns the PC and IF/ID state, requests instructions through the
+  instruction cache interface, holds fetch while a request is pending or the
+  pipeline is stalled, and applies redirects/flushes.
 
   \item[\sourcepath{InOrderExecution/riscv_id_ex_stage.sv}]
   Decodes supported opcodes and function fields, extracts immediates,
@@ -489,10 +599,12 @@ condensed.}
   result and memory-request controls toward WB.
 
   \item[\sourcepath{InOrderExecution/riscv_wb_stage.sv}]
-  Selects the ALU/PC or load result, blocks writes to x0, drives the
-  register-file write interface and contains the D-cache controller.
+  Selects the ALU/PC or load result, blocks writes to x0 and drives the
+  register-file write interface. It also bridges the registered memory
+  request to \bits{d\_cache\_if}: the request is withdrawn once accepted and
+  a one-cycle cool-down prevents a held pipeline request from being replayed.
 
-  \item[\sourcepath{InOrderExecution/riscv_regfile.sv}]
+  \item[\sourcepath{common/riscv_regfile.sv}]
   Thirty-two 32-bit architectural integer registers; asynchronous reads,
   synchronous write and a constant-zero x0.
 
@@ -514,7 +626,7 @@ previous load destination matches either encoded source field; it is
 conservative and is not qualified by whether the following opcode actually
 uses each field.
 
-The WB D-cache controller can stall the IF/ID and ID/EX state while a
+The D-cache controller can stall the IF/ID and ID/EX state while a
 multi-cycle access runs. I-cache misses independently hold fetch until a
 line refill completes. The datapath is single-issue and in order; no
 speculative execution, reorder buffer or architectural exception recovery
@@ -528,8 +640,8 @@ is present in this core.
 The OOO tree contains a Tomasulo-style datapath for exploring instruction
 queues, register renaming and result collection. Its integration is
 incomplete and it is not the architectural baseline. In particular,
-unconditional decode/allocation, missing coordinated back-pressure, a
-nonfunctional full-ROB retirement path, and lack of speculative branch
+unqualified register-field decoding, missing coordinated back-pressure, an
+incomplete retirement path, and lack of speculative branch
 recovery prevent treating it as a complete out-of-order processor.
 
 \subsection{Datapath overview}
@@ -550,7 +662,7 @@ recovery prevent treating it as a complete out-of-order processor.
   \node[smallbox,text width=2.55cm] (rat) at (3.2,-2.25)
     {\textbf{Tomasulo RF / RAT}\\architectural values\\rename tags};
   \node[smallbox,text width=2.8cm] (memory) at (10.4,-2.25)
-    {\textbf{Local memory FU model}\\byte-addressable behavioral store};
+    {\textbf{Cache-backed memory FU}\\request/response on \bits{d\_cache\_if}};
   \node[smallbox,text width=2.55cm] (bus) at (7.0,-3.95)
     {FU result buses\\tagged completion / wake-up};
 
@@ -574,22 +686,24 @@ hidden by the conceptual arrangement.}
 \subsection{Module hierarchy and current behavior}
 
 \begin{description}[leftmargin=2.7cm,style=nextline]
-  \item[\sourcepath{OOOExecution/riscv.sv}]
-  Reuses the instruction-fetch stage and connects it to the OOO ID/EX
-  implementation. Its data-side AHB outputs are tied inactive; the
-  memory functional unit uses its own behavioral memory.
+  \item[\sourcepath{OOOExecution/riscv.sv} (\bits{riscv\_ooo})]
+  Reuses the common instruction-fetch stage and connects it to the OOO ID/EX
+  implementation. Exposes \bits{i\_cache\_if} (fetch) and \bits{d\_cache\_if}
+  (driven by the memory functional unit) toward the shared memory subsystem.
 
   \item[\sourcepath{OOOExecution/riscv_id_ex_stage.sv}]
   Instantiates Tomasulo dispatch and eight execution classes: ADD,
   SUB, SHIFT, BITWISE, COMPARE, BRANCH, JUMP and MEMORY. It provides
   combinational ALU/branch/jump completion, exports redirect indications,
-  and connects loads to the local memory model.
+  and forwards the memory unit's cache interface.
 
   \item[\sourcepath{OOOExecution/tomasulo_top.sv}]
   Decodes the instruction class, connects the reorder buffer, renaming
   register file and per-class reservation-station banks, and collects
-  functional-unit results. Defaults are eight FU classes, an eight-entry
-  ROB and four reservation-station entries per class.
+  functional-unit results. Decode and issue are suppressed for every
+  instruction class when the issue-valid input is low. Defaults are eight
+  FU classes, an eight-entry ROB and four reservation-station entries per
+  class.
 
   \item[\sourcepath{OOOExecution/tomasulo_RF.sv}]
   Holds architectural register values and per-register ROB rename tags.
@@ -602,15 +716,18 @@ hidden by the conceptual arrangement.}
 
   \item[\sourcepath{OOOExecution/tomasulo_ROB.sv}]
   Collects tagged functional-unit results and attempts in-order retirement.
-  The present allocation/retirement control is incomplete: there is no
-  coordinated issue-valid handshake, and the full condition is not released
-  by a working retirement/free-entry mechanism.
+  The present allocation/retirement control is incomplete: allocation is
+  not coordinated with reservation-station acceptance, and the full
+  condition is not released by a working retirement/free-entry mechanism.
 
   \item[Functional units]
   \sourcepath{OOOExecution/riscv_fu_branch.sv},
   \sourcepath{OOOExecution/riscv_fu_jump.sv} and
   \sourcepath{OOOExecution/riscv_fu_memory.sv} implement control-flow and
-  memory operations; the ALU units are shared from the in-order tree.
+  memory operations. The memory unit latches the request address, width and
+  ROB tag, issues the access on \bits{d\_cache\_if}, waits for the cache
+  response and returns the result with the latched tag. The ALU units are
+  shared from the \path{common} directory.
 \end{description}
 
 \subsection{Important limitations}
@@ -628,10 +745,12 @@ hidden by the conceptual arrangement.}
   \item Branch and jump results can drive the fetch redirect, but younger
   instructions already in flight are not squashed or recovered through
   ROB-ordered speculation.
-  \item Stores update the local memory at execution rather than retirement.
+  \item Stores access the data cache at execution rather than retirement.
   This does not provide precise rollback or architectural memory ordering.
   \item The ROB commit outputs are not integrated into a complete top-level
-  architectural retirement interface.
+  architectural retirement interface. In the self-checking stage test, a
+  load returns the expected data through the cache interface but its result
+  is not yet retired into the architectural register file.
 \end{itemize}
 
 These are functional completeness constraints, not optional performance
@@ -642,11 +761,19 @@ self-checking end-to-end tests are complete.
 \section{Memory subsystem and address map}
 \label{sec:memory}
 
-\subsection{Integrated in-order instruction cache}
+The caches, the AHB arbiter and the RAM are instantiated once in
+\sourcepath{common/riscv_memory_subsystem.sv} and serve whichever core is
+selected by \bits{USE\_OOO}. The cores see only the
+\bits{riscv\_cache\_if} request/response interfaces; the AHB signals are
+internal to the subsystem.
 
-The active IF stage instantiates \sourcepath{riscv_icache.sv}; the legacy
-\sourcepath{riscv_imem.sv} is not on the integrated top-level path.
-The default I-cache is direct-mapped, with 128 lines and eight 32-bit words
+\subsection{Instruction cache}
+
+\sourcepath{common/riscv_icache.sv} serves the instruction-side cache
+interface; the legacy \sourcepath{unused/common/riscv_imem.sv} is not on the active
+path.
+The default I-cache is direct-mapped, with 128 lines (parameter
+\bits{ICACHE\_NUM\_LINES}) and eight 32-bit words
 per line (4 KiB total, 32 bytes per line). A valid bit and tag are stored
 per line and valid bits clear on reset. A hit returns the selected word;
 a miss issues one full-line refill over the I-side interface and holds the
@@ -659,10 +786,12 @@ The stated geometry is the default configuration; the address slices and
 line-width parameter relationships in the RTL are not fully general, so
 non-default cache/bus geometries are not implied to work.
 
-\subsection{Integrated in-order data-cache path}
+\subsection{Data cache}
 
-The WB stage connects \sourcepath{riscv_dcache_ctrl.sv} to
-\sourcepath{set_associative_cache.sv}. The default nominal geometry is
+\sourcepath{common/riscv_dcache_ctrl.sv} wraps
+\sourcepath{common/set_associative_cache.sv} and serves the data-side cache
+interface, driven by the in-order WB stage or by the OOO memory functional
+unit. The default nominal geometry is
 eight sets by four ways, one 32-bit word per block: 128 bytes total. The
 set index is \bits{addr[4:2]}, and the tag is \bits{addr[31:5]}. Way 3 is
 used as the dirty-eviction candidate in the current shift-chain storage;
@@ -688,8 +817,9 @@ current RTL.
 
 \subsection{Unified behavioral backing RAM}
 
-\sourcepath{riscv_top.sv} connects both caches through a single arbiter to
-\sourcepath{riscv_ahb_ram_slave.sv} and \sourcepath{riscv_ram_sparse.sv}.
+The arbiter connects both caches to
+\sourcepath{common/riscv_ahb_ram_slave.sv} and
+\sourcepath{common/riscv_ram_sparse.sv}.
 The modeled address width is 32-bit byte-addressed, giving a logical flat
 space from \bits{0x00000000} through \bits{0xFFFFFFFF}. Sparse storage is
 allocated by cache-line address; unallocated locations read as zero.
@@ -697,25 +827,16 @@ Instruction fetches and data accesses share this backing store, but the
 separate caches have no coherence mechanism.
 
 There is no implemented ROM/RAM/peripheral region map or address decoder
-in this integrated top: the flat sparse model accepts the address space
+in this top: the flat sparse model accepts the address space
 rather than defining separate memory-mapped devices. The \bits{BOOT\_WORDS}
-parameter defaults to 1024 words (4 KiB), but in the current
-\sourcepath{riscv_ram_sparse.sv} the boot-file path is a local empty string.
-Consequently, the integrated top does not currently load the
-\sourcepath{imem_hex_file.hex} file through an externally configurable
-boot-image parameter; unallocated instruction memory reads as zero unless
-initialized by another testbench mechanism.
-
-\begin{quote}
-\small\color{warn}
-\textbf{Integration blocker in the inspected RTL.} The
-\sourcepath{riscv_ahb_ram_slave.sv} instance connects \bits{hready\_o} and
-\bits{hresp\_o} ports on \sourcepath{riscv_ram_sparse.sv}, but the sparse
-module's declared interface exposes only \bits{rdata\_o}. Its current
-combinational read block is also empty. The RAM/response interface must be
-made consistent and verified before the integrated top can be considered
-buildable or its memory behavior relied upon.
-\end{quote}
+parameter (top-level name \bits{IMEM\_WORDS}) defaults to 1024 words
+(4 KiB). The boot image is loaded from the file named by the
+\bits{BOOT\_HEX\_FILE} parameter (top-level name \bits{IMEM\_HEX\_FILE}),
+starting at address \bits{0x00000000}; with the default empty string no
+image is loaded and all locations read as zero. The RAM model is behavioral
+(simulation only) and is isolated in
+\sourcepath{common/riscv_ram_sparse.sv} so that it can be replaced by a
+synthesizable memory.
 
 \begin{longtable}{P{0.23\textwidth}P{0.68\textwidth}}
 \toprule
@@ -727,15 +848,15 @@ buildable or its memory behavior relied upon.
 \midrule
 \endhead
 \bits{0x00000000} reset address & The IF PC resets here. No reset-vector
-parameter exists in the in-order core. \\
+parameter exists in either core. \\
 \bits{0x00000000--0xFFFFFFFF} logical space & 32-bit byte-addressable
 sparse behavioral backing RAM. Unallocated reads return zero; this is not
 a physical address map or an ASIC memory implementation. \\
 \bits{0x00000000--0x00000FFF} nominal boot window & 1024 words when
-\bits{BOOT\_WORDS=1024}; no HEX preload is active in the present integrated
-configuration. This is not a separately decoded ROM region. \\
+\bits{BOOT\_WORDS=1024}, preloaded only if \bits{BOOT\_HEX\_FILE} is set.
+This is not a separately decoded ROM region. \\
 MMIO / peripherals & No peripheral ranges or memory-mapped devices are
-defined by the integrated \sourcepath{riscv_top} path. \\
+defined by \sourcepath{common/riscv_top.sv}. \\
 \bottomrule
 \end{longtable}
 
@@ -744,18 +865,56 @@ defined by the integrated \sourcepath{riscv_top} path. \\
 \sourcepath{riscv_imem.sv}, \sourcepath{riscv_dmem.sv},
 \sourcepath{riscv_ahb_imem_slave.sv}, \sourcepath{riscv_ahb_dmem_slave.sv},
 \sourcepath{memory_wrapper.sv}, \sourcepath{ram.sv} and
-\sourcepath{cdc_sync_2ff.sv} are present as alternative/legacy modules;
-they do not define the active \sourcepath{riscv_top} memory path. The
+\sourcepath{cdc_sync_2ff.sv} are retained in \path{rtl/unused/common};
+they are alternative/legacy modules and do not define the active
+\sourcepath{riscv_top} memory path. The
 dual-clock wrapper and its synchronizers are not instantiated in the
 current single-clock integration.
 
 \section{Bus interface}
 \label{sec:bus}
 
-The in-order \sourcepath{riscv} core exposes two reduced AHB-like master
-interfaces. The instruction side is read-only. The data side supports
-reads and writes. Both carry line-wide data; with default parameters the
-payload is 256 bits (eight 32-bit words).
+Two interface types separate the cores from the memory system.
+\bits{riscv\_cache\_if} (\sourcepath{common/riscv_cache_if.sv}) carries
+core-side requests to a cache; \bits{riscv\_ahb\_if}
+(\sourcepath{common/riscv-i.sv}) carries the reduced AHB-like transfers
+between the caches, the arbiter and the RAM slave.
+
+\subsection{Cache interface}
+
+\begin{longtable}{P{0.27\textwidth}P{0.65\textwidth}}
+\toprule
+\textbf{Signal} & \textbf{Description} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Signal} & \textbf{Description (continued)} \\
+\midrule
+\endhead
+\bits{req\_valid}, \bits{req\_ready} & Request handshake. A request is
+accepted when both are high. \\
+\bits{req\_addr} & 32-bit byte address. \\
+\bits{req\_write} & High for stores; low for loads and instruction fetches. \\
+\bits{req\_width}, \bits{req\_sign\_ext} & Access width (byte, halfword,
+word) and load sign extension. \\
+\bits{req\_wdata} & 32-bit store data. \\
+\bits{resp\_valid}, \bits{resp\_ready} & Response handshake; the data cache
+holds \bits{resp\_valid} until accepted. \\
+\bits{resp\_rdata}, \bits{resp\_error} & Load/fetch data; the error flag is
+currently tied low. \\
+\bits{stall} & Asserted by the cache while it holds the requester. \\
+\bottomrule
+\end{longtable}
+
+The \bits{core} modport is used by \bits{riscv\_io}, \bits{riscv\_ooo} and
+their stages; the \bits{cache} modport by the I-cache and the D-cache
+controller.
+
+\subsection{AHB interface}
+
+The caches are reduced AHB-like masters. The instruction side is read-only.
+The data side supports reads and writes. Both carry line-wide data; with
+default parameters the payload is 256 bits (eight 32-bit words).
 
 \begin{longtable}{P{0.19\textwidth}P{0.34\textwidth}P{0.35\textwidth}}
 \toprule
@@ -777,9 +936,13 @@ payload is 256 bits (eight 32-bit words).
 \bottomrule
 \end{longtable}
 
-The integrated wrapper accepts at most one outstanding transaction. When
-idle, it gives D-side requests fixed priority over I-side requests; a
-continuous D-side stream can delay instruction fetch. The sparse RAM
+\subsection{Arbitration}
+
+\sourcepath{common/riscv_ahb_arbiter.sv} accepts at most one outstanding
+transaction. When idle, it gives D-side requests fixed priority over I-side
+requests; a continuous D-side stream can delay instruction fetch. The
+arbiter captures the address and control of the selected master, routes the
+later response to that owner and routes write data from it. The sparse RAM
 responds with zero wait states at the slave model. HRESP is not converted
 into an exception, and no timeout or bus-fault trap is implemented.
 
@@ -791,9 +954,9 @@ standard AHB-Lite address/data phase separation. The line-wide transfer
 and HSIZE encoding are implementation-specific and require review before
 connection to a standards-compliant AHB-Lite fabric.
 
-At the \sourcepath{riscv_top} wrapper boundary, only clock, reset, enable
-and the illegal-instruction indication are exposed; the bus is internal to
-the wrapper.
+At the \sourcepath{common/riscv_top.sv} boundary, only clock, reset, enable
+and the illegal-instruction indication are exposed; the cache and bus
+interfaces are internal.
 
 \section{Clock, reset, errors and verification}
 
@@ -819,8 +982,17 @@ behavior needed to guarantee valid RV32I instruction targets.
 \subsection{Verification status and open engineering work}
 
 The repository contains focused RTL testbenches for pipeline, cache,
-Tomasulo and integration components. Their existence is not equivalent to
-a complete end-to-end ISA compliance result. The architectural
+Tomasulo and integration components. The in-order configuration of
+\bits{riscv\_top} passes a directed integration test
+(\sourcepath{source/sv/tb/riscv_top_tb.sv}) that checks register and memory
+results, and the instruction cache, OOO memory-unit handshake, Tomasulo
+decode/functional-unit and in-order decoder tests pass. Both
+\bits{USE\_OOO} configurations elaborate under Verilator lint. The OOO
+stage self-check still fails on load retirement (Section~\ref{sec:ooo}),
+and the UVM testbench \sourcepath{source/sv/tb/unused/riscv_uvm_tb.sv} still uses
+the former scalar AHB core interface and has not been migrated. Test
+existence is not equivalent to a complete end-to-end ISA compliance result.
+The architectural
 specification identifies the following work as prerequisites for a
 stronger compliance claim:
 
@@ -854,13 +1026,19 @@ The primary source-of-truth files for this document are:
 \begin{itemize}
   \item Architectural requirements and instruction reference:
   \sourcepath{Architecture/Specification/RISCV_Processor_Spec_v1.md}.
-  \item In-order integrated core:
-  \sourcepath{source/sv/rtl/InOrderExecution/riscv_top.sv},
+  \item Common top level and memory subsystem:
+  \sourcepath{source/sv/rtl/common/riscv_top.sv},
+  \sourcepath{source/sv/rtl/common/riscv_memory_subsystem.sv},
+  \sourcepath{source/sv/rtl/common/riscv_ahb_arbiter.sv},
+  \sourcepath{source/sv/rtl/common/riscv-i.sv},
+  \sourcepath{source/sv/rtl/common/riscv_cache_if.sv},
+  \sourcepath{source/sv/rtl/common/riscv_if_stage.sv},
+  \sourcepath{source/sv/rtl/common/riscv_regfile.sv}.
+  \item In-order core:
   \sourcepath{source/sv/rtl/InOrderExecution/riscv.sv},
-  \sourcepath{source/sv/rtl/InOrderExecution/riscv_if_stage.sv},
   \sourcepath{source/sv/rtl/InOrderExecution/riscv_id_ex_stage.sv},
   \sourcepath{source/sv/rtl/InOrderExecution/riscv_wb_stage.sv}.
-  \item In-order cache and bus model:
+  \item Common cache and bus model:
   \sourcepath{source/sv/rtl/common/riscv_icache.sv},
   \sourcepath{source/sv/rtl/common/riscv_dcache_ctrl.sv},
   \sourcepath{source/sv/rtl/common/set_associative_cache.sv},

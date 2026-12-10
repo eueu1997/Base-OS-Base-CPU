@@ -19,24 +19,23 @@ The instruction order is fixed: branch/jump targets do not alter stimulus.
   not an architectural register write.
 - JUMP: implements JAL/JALR target calculation, including clearing JALR bit 0,
   and returns PC+4 to the ROB.
-- MEMORY: a zero-initialized, byte-addressable model with configurable
-  `MEMORY_BASE_ADDR` and `MEMORY_BYTES` (default: 4 KiB at address zero).
-  Loads and stores support byte, halfword, and word widths, little-endian
-  ordering, and signed/unsigned load extension. Unaligned and cross-word
-  accesses are supported when the full access is in range; out-of-range or
-  unsupported accesses report illegal and do not complete. Stores update the
-  model on the clock edge.
-- ALU, branch, jump, and load results are combinational and retain the
-  dispatched ROB tag; stores update memory on the clock edge. Enables are
-  reset-gated in ID/EX, and FU consumption assumes single-cycle completion.
+- MEMORY: a cache-backed unit. It latches the request address, width and ROB
+  tag, issues the access on the shared `riscv_cache_if` data interface
+  (`d_cache_if`), waits for cache acceptance and response, and completes with
+  the latched ROB tag. Loads and stores support byte, halfword, and word
+  widths, little-endian ordering, and signed/unsigned load extension.
+- ALU, branch and jump results are combinational and retain the dispatched
+  ROB tag. Enables are reset-gated in ID/EX, and FU consumption assumes
+  single-cycle completion for those units.
 
 Inspect `u_dut.fu_*`, `u_dut.branch_taken`, `u_dut.branch_target`,
 `u_dut.jump_target`, `u_dut.mem_*`, and `u_dut.u_tomasulo` in the waveform.
 Taken branches and JAL/JALR operations drive the PC redirect outputs, consumed
 by the IF stage. The OOO implementation still has no ROB-driven redirect
-ordering or speculative recovery for younger in-flight instructions. The memory model is
-local to the memory FU; loads return through the FU result bus, not the external
-WB inputs. Stores update memory at execution, so this model does not provide
+ordering or speculative recovery for younger in-flight instructions. Loads
+and stores go through the common data cache (selected by `riscv_top` with
+`USE_OOO=1`) and return through the FU result bus, not the external WB
+inputs. Stores access the cache at execution, so this model does not provide
 precise memory ordering or rollback.
 
 ## Existing Integration Limitations
@@ -45,17 +44,18 @@ This test is an observation stimulus, not evidence that all 50 instructions
 are accepted or committed. The multi-entry RS is implemented, but the
 surrounding issue and retirement path still has limitations:
 
-- The ROB allocates without issue-valid and stops accepting FU results when
-  full; the full flag is not released through a working retirement path.
+- The ROB stops accepting FU results when full; the full flag is not released
+  through a working retirement path. In the self-checking test, a load returns
+  the expected data but is not retired into the architectural register file.
 - The RS rejects allocation while full. `tomasulo_top.rs_accept_o` exposes
   per-FU capacity, but ROB/RF allocation and the upstream sender do not yet
   stall/retry together. An unaccepted instruction must be retried upstream.
 - The top still decodes rd/rs1/rs2 unconditionally. Branch/store must not
   rename an architectural destination; immediate-only operands must not
   introduce register dependencies. These issues remain in the existing core.
-- ID/EX valid/hold do not gate Tomasulo allocation. After the 50 instructions,
-  the test drives valid=0 and instruction=0, but the core can still allocate
-  and report illegal instructions during the observation interval.
+- Decode and issue are gated by the issue-valid input for every instruction
+  class, so an invalid cycle no longer allocates or reports illegal
+  instructions.
 
 ## Reservation Station
 
