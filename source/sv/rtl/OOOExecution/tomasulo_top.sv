@@ -31,10 +31,14 @@ module tomasulo_top # (
   output logic [4:0]                      commit_rd_o,                   // UNUSED
   output logic [31:0]                     commit_value_o,                // UNUSED
   output logic                            illegal_instr_o,
+  // Output for PC redirect
+  output logic                            pc_redirect_valid_o,
+  output logic [31:0]                     pc_redirect_addr_o,
   // Input results from functional units
   input logic [FUNC_UNIT_N - 1:0] [31:0]  result_value_i,
   input logic [FUNC_UNIT_N - 1:0] [$clog2(ROB_SIZE)-1:0] result_dest_i,  // ROB position of destination register
-  input logic [FUNC_UNIT_N - 1:0]         result_en_i
+  input logic [FUNC_UNIT_N - 1:0]         result_en_i,
+  input logic                             branch_taken_i
 
 );
 
@@ -62,6 +66,8 @@ module tomasulo_top # (
   localparam int RS_MEMORY = 7;
 
   logic [FUNC_UNIT_N-1:0] instr_load_s;
+  riscv_instr_class_t instr_class_s;
+  riscv_instr_class_t instr_class_commit_s;
   logic [6:0] opcode;
   logic [2:0] funct3;
   logic [6:0] funct7;
@@ -87,26 +93,34 @@ module tomasulo_top # (
   tomasulo_ROB #
   (
     .ROB_SIZE(ROB_SIZE),
-    .FUNC_UNIT_N(FUNC_UNIT_N)
+    .FUNC_UNIT_N(FUNC_UNIT_N),
+    .FU_BRANCH(RS_BRANCH),
+    .FU_JUMP(RS_JUMP)
   )
   rob_i
   (
     .clk_i(clk_i),
     .rst_i(rst_i),
     .reg_dest_i(rd_s),
+    .instr_i(instr_i),
     .issue_valid_i(issue_valid_i),
+    .instr_class_i(instr_class_s),
+    .branch_taken_i(branch_taken_i),
     .rob_pos_o(rob_pos_issued_inst_s),
     .rdest_commit_o(rdest_commit_s),
     .rvalue_commit_o(rvalue_commit_s),
     .rob_pos_commit_o(rob_pos_commit_s),
     .ren_commit_o(ren_commit_s),
+    .instr_class_o(instr_class_commit_s),
     .rdest_i(result_dest_i),
     .rvalue_i(result_value_i),
     .ren_i(result_en_i)
 
   );
 
-
+  // Output of new PC of branch/jump instructions
+  assign pc_redirect_valid_o = rst_i && (instr_class_commit_s == RISCV_INSTR_CLASS_CONTROL) && ren_commit_s;
+  assign pc_redirect_addr_o = rvalue_commit_s;
 
   tomasulo_RF #
 (
@@ -177,6 +191,7 @@ endgenerate
   always_comb begin
     instr_load_s = '0;
     illegal_instr_o = 1'b0;
+    instr_class_s = RISCV_INSTR_CLASS_NONE;
 
     unique case (opcode)
       `RISCV_OPCODE_OP: begin
@@ -193,6 +208,7 @@ endgenerate
           {`RISCV_FUNCT7_BASE, `RISCV_FUNCT3_SLTU}: instr_load_s[RS_COMPARE] = 1'b1;
           default: illegal_instr_o = 1'b1;
         endcase
+
       end
 
       `RISCV_OPCODE_OP_IMM: begin
@@ -262,6 +278,15 @@ endgenerate
       end
       default: illegal_instr_o = 1'b1;
     endcase
+
+    if (issue_valid_i && !illegal_instr_o) begin
+      if (instr_load_s[RS_BRANCH] || instr_load_s[RS_JUMP])
+        instr_class_s = RISCV_INSTR_CLASS_CONTROL;
+      else if (opcode == `RISCV_OPCODE_STORE)
+        instr_class_s = RISCV_INSTR_CLASS_STORE;
+      else if (|instr_load_s)
+        instr_class_s = RISCV_INSTR_CLASS_REGISTER;
+    end
   end
 
 endmodule

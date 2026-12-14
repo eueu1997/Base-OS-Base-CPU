@@ -150,6 +150,13 @@
 `define RISCV_FUNCT7_SUB_SRA    7'b0100000
 
 package riscv_instr_pkg;
+  typedef enum logic [1:0] {
+    RISCV_INSTR_CLASS_NONE,
+    RISCV_INSTR_CLASS_REGISTER,
+    RISCV_INSTR_CLASS_CONTROL,
+    RISCV_INSTR_CLASS_STORE
+  } riscv_instr_class_t;
+
   localparam int RISCV_FIELD_COUNT = 7;
   localparam int RISCV_FIELD_OPCODE = 0;
   localparam int RISCV_FIELD_RD = 1;

@@ -1,10 +1,15 @@
 `timescale 1ns/1ps
 
 module tomasulo_decode_tb;
+  import riscv_instr_pkg::*;
+
   logic clk = 1'b0;
   logic rst_n = 1'b0;
   logic [31:0] instr;
+  logic issue_valid = 1'b1;
   logic [7:0] fu_ready = '1;
+  logic [7:0][31:0] result_value = '0;
+  logic [7:0] result_en = '0;
   logic illegal_instr;
   wire [7:0] rs_load;
   int check_count = 0;
@@ -14,7 +19,7 @@ module tomasulo_decode_tb;
     .rst_i(rst_n),
     .instr_i(instr),
     .pc_i('0),
-    .issue_valid_i(1'b1),
+    .issue_valid_i(issue_valid),
     .fu_ready_i(fu_ready),
     .instr_o(),
     .pc_o(),
@@ -26,9 +31,9 @@ module tomasulo_decode_tb;
     .destination_o(),
     .fu_en_o(),
     .illegal_instr_o(illegal_instr),
-    .result_value_i('0),
+    .result_value_i(result_value),
     .result_dest_i('0),
-    .result_en_i('0)
+    .result_en_i(result_en)
   );
 
   for (genvar rs_index = 0; rs_index < 8; rs_index++) begin : gen_observe
@@ -36,12 +41,115 @@ module tomasulo_decode_tb;
   end
 
   task automatic check(input logic [31:0] instruction, input logic [7:0] expected);
+    riscv_instr_class_t expected_class;
     instr = instruction;
     #1;
     if ((rs_load !== expected) || (illegal_instr !== (expected == 8'h00)))
       $fatal(1, "instr=%h RS loads=%h expected=%h illegal=%b",
              instruction, rs_load, expected, illegal_instr);
+    if (expected == 8'h00)
+      expected_class = RISCV_INSTR_CLASS_NONE;
+    else if ((expected == 8'h20) || (expected == 8'h40))
+      expected_class = RISCV_INSTR_CLASS_CONTROL;
+    else if (instruction[6:0] == `RISCV_OPCODE_STORE)
+      expected_class = RISCV_INSTR_CLASS_STORE;
+    else
+      expected_class = RISCV_INSTR_CLASS_REGISTER;
+    if (dut.rob_i.instr_class_i !== expected_class)
+      $fatal(1, "instr=%h ROB class=%0d expected=%0d",
+             instruction, dut.rob_i.instr_class_i, expected_class);
     check_count++;
+  endtask
+
+  task automatic check_rob_branch_detection;
+    logic [2:0] branch_funct3 [6] = '{3'b000, 3'b001, 3'b100,
+                                      3'b101, 3'b110, 3'b111};
+    for (int i = 0; i < 6; i++) begin
+      instr = {7'b0, 5'd2, 5'd1, branch_funct3[i], 5'b0, 7'b1100011};
+      #1;
+      if (dut.rob_i.branch_issue_s !== 1'b1)
+        $fatal(1, "ROB failed to detect branch funct3=%b", branch_funct3[i]);
+    end
+    instr = 32'h002081b3;
+    #1;
+    if (dut.rob_i.branch_issue_s !== 1'b0)
+      $fatal(1, "ROB detected ADD as a branch");
+    instr = 32'h008001ef;
+    #1;
+    if (dut.rob_i.branch_issue_s !== 1'b0)
+      $fatal(1, "ROB detected JAL as a branch");
+    instr = 32'h0020a463;
+    #1;
+    if (dut.rob_i.branch_issue_s !== 1'b0)
+      $fatal(1, "ROB detected reserved branch funct3=010");
+    instr = 32'h0020b463;
+    #1;
+    if (dut.rob_i.branch_issue_s !== 1'b0)
+      $fatal(1, "ROB detected reserved branch funct3=011");
+    instr = 32'h00208463;
+    issue_valid = 1'b0;
+    #1;
+    if (dut.rob_i.branch_issue_s !== 1'b0)
+      $fatal(1, "ROB detected a branch without a valid issue");
+    if (dut.rob_i.instr_class_i !== RISCV_INSTR_CLASS_NONE)
+      $fatal(1, "Invalid issue received an instruction class");
+    issue_valid = 1'b1;
+  endtask
+
+  task automatic check_branch_feedback;
+    for (int taken = 0; taken < 2; taken++) begin
+      rst_n = 1'b0;
+      #1;
+      clk = 1'b1;
+      #1;
+      clk = 1'b0;
+      rst_n = 1'b1;
+      issue_valid = 1'b1;
+      instr = 32'h00208463;
+      #1 clk = 1'b1;
+      #1 clk = 1'b0;
+      issue_valid = 1'b0;
+      #1;
+      if (dut.rob_i.possible_wrong_target_s !== 1'b1)
+        $fatal(1, "ROB did not enter branch handling");
+      if (dut.rob_i.branch_jump_rob_s[0] !== 1'b1)
+        $fatal(1, "ROB did not record the control-flow class");
+
+      result_value[5] = 32'(taken);
+      result_en[5] = 1'b1;
+      #1 clk = 1'b1;
+      #1 clk = 1'b0;
+      result_en = '0;
+      #1;
+      if (dut.rob_i.flush_rob_s !== (taken != 0))
+        $fatal(1, "Branch outcome %0d did not reach ROB", taken);
+      if ((taken == 0) && (dut.rob_i.possible_wrong_target_s !== 1'b0))
+        $fatal(1, "Not-taken branch did not leave branch handling");
+    end
+    rst_n = 1'b0;
+    #1 clk = 1'b1;
+    #1 clk = 1'b0;
+    rst_n = 1'b1;
+    issue_valid = 1'b1;
+    result_value = '0;
+    #1;
+    if ((dut.rob_i.possible_wrong_target_s !== 1'b0) ||
+        (dut.rob_i.flush_rob_s !== 1'b0))
+      $fatal(1, "Reset did not restore the normal branch state");
+  endtask
+
+  task automatic check_rob_full_branch;
+    instr = 32'h002081b3;
+    for (int i = 0; i < 8; i++) begin
+      #1 clk = 1'b1;
+      #1 clk = 1'b0;
+    end
+    instr = 32'h00208463;
+    #1;
+    if (dut.rob_i.rob_full_s !== 1'b1)
+      $fatal(1, "ROB did not fill during branch detection test");
+    if (dut.rob_i.branch_issue_s !== 1'b0)
+      $fatal(1, "ROB detected a branch while full");
   endtask
 
   task automatic check_consecutive_issue_routing;
@@ -108,6 +216,7 @@ module tomasulo_decode_tb;
     check(32'hfffff1b7, 8'h01);
     check(32'hfffff197, 8'h01);
     check(32'h008001ef, 8'h40);
+    check(32'h0080006f, 8'h40);
     check(32'hffc081e7, 8'h40);
 
     check(32'h00208463, 8'h20);
@@ -159,7 +268,10 @@ module tomasulo_decode_tb;
     #1;
     rst_n = 1'b1;
     #1;
+    check_rob_branch_detection();
+    check_branch_feedback();
     check_consecutive_issue_routing();
+    check_rob_full_branch();
 
     $display("PASS: %0d Tomasulo dispatch checks", check_count);
     $finish;

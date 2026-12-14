@@ -177,6 +177,9 @@ module riscv_id_ex_stage (
     .instr_o(fu_instr),
     .pc_o(fu_pc),
     .illegal_instr_o(decode_illegal),
+    .pc_redirect_valid_o(pc_redirect_valid_o),
+    .pc_redirect_addr_o(pc_redirect_addr_o),
+    .branch_taken_i(branch_taken),
     .result_value_i(fu_result),
     .result_dest_i(fu_result_dest),
     .result_en_i(fu_result_valid)
@@ -285,7 +288,6 @@ module riscv_id_ex_stage (
     .dest_o(fu_result_dest[FU_BRANCH]),
     .valid_o(fu_result_valid[FU_BRANCH]),
     .taken_o(branch_taken),
-    .target_o(branch_target),
     .illegal_instr_o(model_illegal[FU_BRANCH])
   );
 
@@ -299,7 +301,6 @@ module riscv_id_ex_stage (
     .result_o(fu_result[FU_JUMP]),
     .dest_o(fu_result_dest[FU_JUMP]),
     .valid_o(fu_result_valid[FU_JUMP]),
-    .target_o(jump_target),
     .illegal_instr_o(model_illegal[FU_JUMP])
   );
 
@@ -326,11 +327,7 @@ module riscv_id_ex_stage (
   );
 
   assign illegal_instr_o = decode_illegal || (|model_illegal);
-  assign pc_redirect_valid_o = rst_ni &&
-                               (branch_taken || fu_result_valid[FU_JUMP]);
-  assign pc_redirect_addr_o = !rst_ni ? '0 :
-                               branch_taken ? branch_target :
-                               fu_result_valid[FU_JUMP] ? jump_target : '0;
+
   assign load_valid_o = memory_load_pending;
   assign load_rd_o = memory_load_rd;
 

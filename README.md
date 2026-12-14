@@ -11,6 +11,26 @@ After having a working CPU, the next step is to build above an optimized OS.
 
 RTL outside the current top-level hierarchy is retained under `source/sv/rtl/unused`, including alternative memory and bus implementations and standalone verification environments. Associated legacy testbenches are in `source/sv/tb/unused`. These files may still be useful independently, but are not part of the current processor integration. Unit tests for active modules remain in `source/sv/tb`.
 
+## Processor system test
+
+Run `bash source/sv/tb/run_riscv_system_tb.sh io` for the in-order core or
+`bash source/sv/tb/run_riscv_system_tb.sh ooo` for the experimental OOO core.
+Verilator and a C++ build toolchain are required. The testbench loads separate
+programs into the simulated RAM, resets the processor between cases, and checks
+registers, PC redirects, cache behavior and RAM writeback. It reports every
+check and exits nonzero after the complete suite if any check fails. Failures
+are expected while the implementation gaps below remain open. The fixed
+simulation timeout can also expose lack of forward progress; this is a directed
+regression, not an ISA-compliance or tape-out certification suite.
+`prerequisites=0` means that the required instruction, register write, bus
+transaction or other prerequisite was not observed, so the check fails even
+when the displayed value happens to match.
+The tests cover ALU and control-flow instructions, register hazards, load/store
+widths, eviction and refill, cache replacement, bus-error propagation, and OOO
+forward progress and wrong-path effects. They do not establish trap or
+misalignment behavior, physical implementation readiness, or formal coverage;
+the current top exposes no architectural trap interface.
+
 ## Tape-out readiness: open work
 
 Status checked on the current RTL (no synthesis or timing run performed). The in-order core is a simulatable prototype; the OOO core is exploratory and not a tape-out candidate.
@@ -50,7 +70,7 @@ Physical flow
 18. rd/rs1/rs2 are decoded unconditionally: stores and branches must not rename a destination.
 19. No speculative branch recovery: younger in-flight instructions are not squashed on redirect.
 20. Stores access the cache at execution, with no precise ordering or rollback.
-21. No FU back-pressure protocol and no end-to-end integration tests.
+21. No FU back-pressure protocol and no passing end-to-end integration regression.
 
 ### Suggested order of work
 

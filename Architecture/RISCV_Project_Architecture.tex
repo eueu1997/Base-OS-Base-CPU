@@ -756,7 +756,7 @@ hidden by the conceptual arrangement.}
 These are functional completeness constraints, not optional performance
 trade-offs. The OOO RTL should be treated as an experimental implementation
 until issue, retirement, redirect recovery, memory ordering and
-self-checking end-to-end tests are complete.
+comprehensive self-checking end-to-end verification are complete.
 
 \section{Memory subsystem and address map}
 \label{sec:memory}
@@ -992,6 +992,11 @@ stage self-check still fails on load retirement (Section~\ref{sec:ooo}),
 and the UVM testbench \sourcepath{source/sv/tb/unused/riscv_uvm_tb.sv} still uses
 the former scalar AHB core interface and has not been migrated. Test
 existence is not equivalent to a complete end-to-end ISA compliance result.
+The parameterized \sourcepath{source/sv/tb/riscv_system_tb.sv} runs directed
+programs from RAM on either core and reports register, PC, cache, RAM and
+bus-error checks, including known failure scenarios. Its regression currently
+reports failures for both core configurations; it is not an ISA-compliance
+suite or proof of physical readiness.
 The architectural
 specification identifies the following work as prerequisites for a
 stronger compliance claim:

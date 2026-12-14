@@ -17,7 +17,6 @@ module riscv_fu_branch #(
   output logic [ROB_TAG_WIDTH-1:0] dest_o,
   output logic valid_o,
   output logic taken_o,
-  output logic [31:0] target_o,
   output logic illegal_instr_o
 );
   import riscv_instr_pkg::*;
@@ -46,7 +45,6 @@ module riscv_fu_branch #(
     valid_o = enable_i && encoding_valid_s;
     illegal_instr_o = enable_i && !encoding_valid_s;
     taken_o = valid_o && condition_s;
-    target_o = valid_o ? pc_i + decoded_b_s[RISCV_FIELD_IMM] : 32'b0;
-    result_o = {31'b0, taken_o};
+    result_o =  valid_o ? pc_i + decoded_b_s[RISCV_FIELD_IMM] : 32'b0;
   end
 endmodule

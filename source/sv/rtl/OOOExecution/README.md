@@ -40,10 +40,20 @@ precise memory ordering or rollback.
 
 ## Existing Integration Limitations
 
+The issue decoder supplies the ROB with an instruction class: register result
+(including loads), control flow (branches and JAL/JALR), store, or none for an
+invalid issue or unsupported encoding. JAL/JALR also produce PC+4 for `rd`;
+the control class alone does not distinguish them from branches. The ROB
+currently records only whether an entry is control flow; this classification
+does not yet govern register commits, store retirement, or illegal allocation.
+
 This test is an observation stimulus, not evidence that all 50 instructions
 are accepted or committed. The multi-entry RS is implemented, but the
 surrounding issue and retirement path still has limitations:
 
+- The ROB recognizes accepted, legal branch encodings and receives branch FU
+  completion and outcome, but its branch-handling state machine is incomplete.
+  Complete speculative recovery and wrong-path flushing are not implemented.
 - The ROB stops accepting FU results when full; the full flag is not released
   through a working retirement path. In the self-checking test, a load returns
   the expected data but is not retired into the architectural register file.
