@@ -86,6 +86,7 @@ module riscv_ooo_id_ex_stage_tb;
     .clk_i(clk),
     .rst_ni(rst_n),
     .valid_i(valid),
+    .issue_ready_o(),
     .hold_i(1'b0),
     .pc_i(pc),
     .instr_i(instr),

@@ -10,6 +10,7 @@ module riscv_id_ex_stage_selfcheck_tb;
   logic clk = 1'b0;
   logic rst_n = 1'b0;
   logic valid = 1'b0;
+  logic issue_ready;
   logic [31:0] instr = NOP;
   logic [31:0] pc = 32'h00001000;
   logic pc_redirect_valid;
@@ -56,6 +57,7 @@ module riscv_id_ex_stage_selfcheck_tb;
     .clk_i(clk),
     .rst_ni(rst_n),
     .valid_i(valid),
+    .issue_ready_o(issue_ready),
     .hold_i(1'b0),
     .pc_i(pc),
     .instr_i(instr),
@@ -170,15 +172,26 @@ module riscv_id_ex_stage_selfcheck_tb;
   endtask
 
   task automatic issue(input logic [31:0] instruction);
+    int wait_cycles;
     begin
       @(negedge clk);
       instr = instruction;
       valid = 1'b1;
       pc = next_pc;
+      wait_cycles = 0;
+      #1;
+      while (!issue_ready && (wait_cycles < REGISTER_TIMEOUT)) begin
+        @(negedge clk);
+        wait_cycles++;
+        #1;
+      end
+      if (!issue_ready)
+        $fatal(1, "Timed out waiting to issue instruction %h", instruction);
       last_issued_pc = next_pc;
       next_pc = next_pc + 32'd4;
       @(posedge clk);
       #1;
+      valid = 1'b0;
     end
   endtask
 
@@ -240,7 +253,13 @@ module riscv_id_ex_stage_selfcheck_tb;
   endtask
 
   task automatic check_redirect(input logic [31:0] expected, input string test_name);
+    int cycles;
     begin
+      cycles = 0;
+      while (!pc_redirect_valid && (cycles < REGISTER_TIMEOUT)) begin
+        nop_cycle();
+        cycles++;
+      end
       if ((pc_redirect_valid !== 1'b1) || (pc_redirect_addr !== expected)) begin
         $display("FAIL: %s | expected valid=1 addr=%08h got valid=%b addr=%08h",
                  test_name, expected, pc_redirect_valid, pc_redirect_addr);

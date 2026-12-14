@@ -20,6 +20,7 @@ module tomasulo_decode_tb;
     .instr_i(instr),
     .pc_i('0),
     .issue_valid_i(issue_valid),
+    .issue_ready_o(),
     .fu_ready_i(fu_ready),
     .instr_o(),
     .pc_o(),
@@ -33,7 +34,8 @@ module tomasulo_decode_tb;
     .illegal_instr_o(illegal_instr),
     .result_value_i(result_value),
     .result_dest_i('0),
-    .result_en_i(result_en)
+    .result_en_i(result_en),
+    .jump_target_i('0)
   );
 
   for (genvar rs_index = 0; rs_index < 8; rs_index++) begin : gen_observe
@@ -380,6 +382,7 @@ module tomasulo_fu_tb;
     .clk_i(clk),
     .rst_ni(rst_n),
     .valid_i(1'b1),
+    .issue_ready_o(),
     .hold_i(1'b0),
     .pc_i(32'hdead0000),
     .instr_i(32'hffffffff),

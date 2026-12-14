@@ -10,7 +10,7 @@
 // - Slots 0..4 implement ADD, SUB, SHIFT, BITWISE and COMPARE respectively.
 // - Slots 5..7 are BRANCH/JUMP units and a cache-backed memory functional unit.
 // - ALU control uses the instruction and PC dispatched with each RS operand pair.
-// - Existing Tomasulo issue/retirement limitations are not repaired here.
+// - Tomasulo issue backpressure is exposed to the upstream stage.
 //
 // RV32I Instruction Structure (32-bit)
 // - opcode : instr[6:0]   -> major instruction class
@@ -97,8 +97,8 @@
 // - Taken branches and jumps drive the IF redirect interface. This model has
 //   no speculative recovery for younger instructions already in flight.
 // - Loads and stores use the shared data-cache request/response interface.
-// - valid_i/hold_i are reserved and not connected to Tomasulo.
-// - Tomasulo still lacks issue-valid/backpressure and flush support.
+// - Issue is accepted only when valid_i && !hold_i && issue_ready_o.
+// - Tomasulo still lacks speculative flush support.
 // -----------------------------------------------------------------------------
 module riscv_id_ex_stage (
   input  logic        clk_i,
@@ -108,6 +108,7 @@ module riscv_id_ex_stage (
   input  logic [31:0] pc_i,
   input  logic [31:0] instr_i,
 
+  output logic        issue_ready_o,
   output logic        pc_redirect_valid_o,
   output logic [31:0] pc_redirect_addr_o,
   output logic        illegal_instr_o,
@@ -168,7 +169,8 @@ module riscv_id_ex_stage (
     .rst_i(rst_ni),
     .instr_i(instr_i),
     .pc_i(pc_i),
-    .issue_valid_i(valid_i),
+    .issue_valid_i(valid_i && !hold_i),
+    .issue_ready_o(issue_ready_o),
     .fu_ready_i(fu_ready),
     .source_value1_to_fu_o(fu_source1),
     .source_value2_to_fu_o(fu_source2),
@@ -180,6 +182,7 @@ module riscv_id_ex_stage (
     .pc_redirect_valid_o(pc_redirect_valid_o),
     .pc_redirect_addr_o(pc_redirect_addr_o),
     .branch_taken_i(branch_taken),
+    .jump_target_i(jump_target),
     .result_value_i(fu_result),
     .result_dest_i(fu_result_dest),
     .result_en_i(fu_result_valid)
@@ -299,12 +302,13 @@ module riscv_id_ex_stage (
     .op_b_i(fu_source2[FU_JUMP]),
     .dest_i(fu_dest[FU_JUMP]),
     .result_o(fu_result[FU_JUMP]),
+    .target_o(jump_target),
     .dest_o(fu_result_dest[FU_JUMP]),
     .valid_o(fu_result_valid[FU_JUMP]),
     .illegal_instr_o(model_illegal[FU_JUMP])
   );
 
-  assign fu_ready = {1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, ~memory_fu_busy};
+  assign fu_ready = {~memory_fu_busy, {(FUNC_UNIT_N-1){1'b1}}};
 
   riscv_fu_memory #(
     .ROB_TAG_WIDTH(ROB_TAG_WIDTH)

@@ -14,6 +14,7 @@ module riscv_fu_jump #(
   input logic [31:0] op_b_i,
   input logic [ROB_TAG_WIDTH-1:0] dest_i,
   output logic [31:0] result_o,
+  output logic [31:0] target_o,
   output logic [ROB_TAG_WIDTH-1:0] dest_o,
   output logic valid_o,
   output logic illegal_instr_o
@@ -28,18 +29,21 @@ module riscv_fu_jump #(
     decoded_i_s = decode_i(instr_i);
     decoded_j_s = decode_j(instr_i);
     result_o = '0;
+    target_o = '0;
     valid_o = 1'b0;
     illegal_instr_o = 1'b0;
     if (enable_i) begin
       case (decoded_i_s[RISCV_FIELD_OPCODE][6:0])
         `RISCV_OPCODE_JAL: begin
           valid_o = 1'b1;
-          result_o = pc_i + decoded_j_s[RISCV_FIELD_IMM];
+          result_o = pc_i + 32'd4;
+          target_o = pc_i + decoded_j_s[RISCV_FIELD_IMM];
         end
         `RISCV_OPCODE_JALR: begin
           if (decoded_i_s[RISCV_FIELD_FUNCT3][2:0] == `RISCV_FUNCT3_JALR) begin
             valid_o = 1'b1;
-            result_o = (op_a_i + decoded_i_s[RISCV_FIELD_IMM]) & 32'hfffffffe;
+            result_o = pc_i + 32'd4;
+            target_o = (op_a_i + decoded_i_s[RISCV_FIELD_IMM]) & 32'hfffffffe;
           end else
             illegal_instr_o = 1'b1;
         end

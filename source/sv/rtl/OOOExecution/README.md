@@ -14,11 +14,11 @@ The instruction order is fixed: branch/jump targets do not alter stimulus.
 
 ## FU Models
 
-- BRANCH: evaluates all six RV32I conditions, computes the PC-relative target,
-  and completes with a 0/1 taken result. This result is completion metadata,
-  not an architectural register write.
+- BRANCH: evaluates all six RV32I conditions, returning the PC-relative target
+  and a separate taken indication.
 - JUMP: implements JAL/JALR target calculation, including clearing JALR bit 0,
-  and returns PC+4 to the ROB.
+  and broadcasts PC+4 as the register result. The target is sent separately
+  to the ROB and selected for the redirect when the jump reaches its head.
 - MEMORY: a cache-backed unit. It latches the request address, width and ROB
   tag, issues the access on the shared `riscv_cache_if` data interface
   (`d_cache_if`), waits for cache acceptance and response, and completes with
@@ -30,9 +30,9 @@ The instruction order is fixed: branch/jump targets do not alter stimulus.
 
 Inspect `u_dut.fu_*`, `u_dut.branch_taken`, `u_dut.branch_target`,
 `u_dut.jump_target`, `u_dut.mem_*`, and `u_dut.u_tomasulo` in the waveform.
-Taken branches and JAL/JALR operations drive the PC redirect outputs, consumed
-by the IF stage. The OOO implementation still has no ROB-driven redirect
-ordering or speculative recovery for younger in-flight instructions. Loads
+Taken branches and JAL/JALR operations drive the PC redirect outputs at ROB
+retirement, consumed by the IF stage. The OOO implementation still lacks
+complete speculative recovery for younger in-flight instructions. Loads
 and stores go through the common data cache (selected by `riscv_top` with
 `USE_OOO=1`) and return through the FU result bus, not the external WB
 inputs. Stores access the cache at execution, so this model does not provide
@@ -42,30 +42,30 @@ precise memory ordering or rollback.
 
 The issue decoder supplies the ROB with an instruction class: register result
 (including loads), control flow (branches and JAL/JALR), store, or none for an
-invalid issue or unsupported encoding. JAL/JALR also produce PC+4 for `rd`;
-the control class alone does not distinguish them from branches. The ROB
-currently records only whether an entry is control flow; this classification
-does not yet govern register commits, store retirement, or illegal allocation.
+invalid issue or unsupported encoding. A separate destination-write flag
+identifies instructions that write a nonzero `rd`, including JAL/JALR, which
+produce PC+4. The ROB records this flag and control targets separately from
+result values. Branches and stores do not rename or write a register, and
+their commits are not forwarded as register results. Unsupported instructions
+are reported as illegal and are not allocated; traps are not implemented.
+
+Issue occurs only when the ROB and selected reservation station can both
+accept the instruction. The RF rename is updated on the same acceptance.
+The IF/ID register and fetch PC hold their values while issue is stalled, then
+retry the same instruction. A pending ROB redirect also blocks new issue.
+Reservation stations wait only for operands used by the instruction: JAL,
+LUI, and AUIPC use neither source register; JALR, loads, and immediate ALU
+operations use only rs1; branches, stores, and register ALU operations use
+both. The RAT and result broadcasts handle load dependencies.
 
 This test is an observation stimulus, not evidence that all 50 instructions
 are accepted or committed. The multi-entry RS is implemented, but the
 surrounding issue and retirement path still has limitations:
 
-- The ROB recognizes accepted, legal branch encodings and receives branch FU
-  completion and outcome, but its branch-handling state machine is incomplete.
-  Complete speculative recovery and wrong-path flushing are not implemented.
-- The ROB stops accepting FU results when full; the full flag is not released
-  through a working retirement path. In the self-checking test, a load returns
-  the expected data but is not retired into the architectural register file.
-- The RS rejects allocation while full. `tomasulo_top.rs_accept_o` exposes
-  per-FU capacity, but ROB/RF allocation and the upstream sender do not yet
-  stall/retry together. An unaccepted instruction must be retried upstream.
-- The top still decodes rd/rs1/rs2 unconditionally. Branch/store must not
-  rename an architectural destination; immediate-only operands must not
-  introduce register dependencies. These issues remain in the existing core.
-- Decode and issue are gated by the issue-valid input for every instruction
-  class, so an invalid cycle no longer allocates or reports illegal
-  instructions.
+- The ROB records branch and jump outcomes, but complete speculative recovery
+  and wrong-path flushing are not implemented.
+- Stores access the cache before retirement and cannot be rolled back.
+- Illegal instructions are reported but do not yet cause a trap.
 
 ## Reservation Station
 

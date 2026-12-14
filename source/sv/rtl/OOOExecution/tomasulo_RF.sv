@@ -17,6 +17,7 @@ module tomasulo_RF #(
   input logic [4:0]             rsource1_issue_i,  // Register source 1 during issue phase
   input logic [4:0]             rsource2_issue_i,  // Register source 2 during issue phase
   input logic [4:0]             rdest_issue_i,     // Register destination to be saved in RAT with rob_inst
+  input logic                   we_issue_i,
   input logic [$clog2(ROB_SIZE)-1 : 0]  rob_inst_issue_i,       // ROB position of register destination of issuing instruction
   input logic [4:0]             rdest_commit_i,    // Register destination of committing instruction
   input logic [31:0]            value_commit_i,    // Register value of committing instruction
@@ -87,12 +88,15 @@ module tomasulo_RF #(
       rat_q <= '{default: '0};
       rat_en_s <= '0;
     end else begin
-      rat_q[rdest_issue_i] <= rob_inst_issue_i;
-      rat_en_s[rdest_issue_i] <= 1'b1;
+      if (we_issue_i) begin
+        rat_q[rdest_issue_i] <= rob_inst_issue_i;
+        rat_en_s[rdest_issue_i] <= 1'b1;
+      end
       if (we_commit_i) begin
         if (rdest_commit_i != 5'd0) begin
           rf_q[rdest_commit_i] <= value_commit_i;
-          if (rat_q[rdest_commit_i] == rob_inst_commit_i)
+          if ((rat_q[rdest_commit_i] == rob_inst_commit_i) &&
+              !(we_issue_i && (rdest_issue_i == rdest_commit_i)))
             rat_en_s[rdest_commit_i] <= 1'b0;
         end else begin
           rf_q[rdest_commit_i] <= '0;

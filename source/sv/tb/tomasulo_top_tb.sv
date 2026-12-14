@@ -69,6 +69,7 @@ module tomasulo_top_tb;
     .instr_i(instr),
     .pc_i(pc),
     .issue_valid_i(1'b1),
+    .issue_ready_o(),
     .fu_ready_i('1),
     .source_value1_to_fu_o(),
     .source_value2_to_fu_o(),
@@ -82,7 +83,8 @@ module tomasulo_top_tb;
     .illegal_instr_o(),
     .result_value_i('0),
     .result_dest_i('0),
-    .result_en_i('0)
+    .result_en_i('0),
+    .jump_target_i('0)
   );
 
   always #(CLK_PERIOD / 2) clk = ~clk;
