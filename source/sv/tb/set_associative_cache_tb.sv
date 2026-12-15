@@ -32,7 +32,8 @@ module set_associative_cache_tb;
     .wdata_i (wdata),
     .we_i    (we),
     .rdata_o (rdata),
-    .hit_o   (hit)
+    .hit_o   (hit),
+    .RAM_read_error_i (1'b0)
   );
 
   genvar s;

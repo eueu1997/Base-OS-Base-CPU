@@ -793,22 +793,26 @@ non-default cache/bus geometries are not implied to work.
 interface, driven by the in-order WB stage or by the OOO memory functional
 unit. The default nominal geometry is
 eight sets by four ways, one 32-bit word per block: 128 bytes total. The
-set index is \bits{addr[4:2]}, and the tag is \bits{addr[31:5]}. Way 3 is
-used as the dirty-eviction candidate in the current shift-chain storage;
-this is not a complete or verified LRU implementation.
+set index is \bits{addr[4:2]}, and the tag is \bits{addr[31:5]}. Each set
+keeps its ways in most- to least-recently-used order. A read or write hit
+moves the accessed entry to way 0; a replacement selects way 3 and writes
+it back first if dirty.
 
 The controller extracts and sign/zero-extends byte and halfword loads;
 \instr{sb} and \instr{sh} use read-modify-write, while \instr{sw} writes a
 full word. Accesses may stall the pipeline while the cache controller
-services a request. A read miss can return data directly from the bus, but
-the current cache instance disables refill into the way array, so repeated
-loads can miss again. Stores can populate/update the data cache.
+services a request. On a successful read miss the controller returns the
+requested word and inserts it as a clean cache entry. Although the bus
+transfers a full line, only the requested 32-bit word is allocated; a
+different word may therefore miss separately. A failed bus read is not
+allocated, but error propagation to the requesting core remains incomplete.
+Stores can populate/update the data cache.
 
 \begin{quote}
 \small\color{warn}
-\textbf{Compliance status.} The D-cache RTL has no per-way valid bits, so
-zero-initialized tags can create false hits. The shift-chain update and
-way-3 eviction behavior need further validation. There are no reliable
+\textbf{Compliance status.} Each D-cache way has a valid bit that clears on
+reset and moves with the tag, data and dirty bit through the shift chain.
+Replacement and writeback still need broader verification. There are no reliable
 misalignment checks; halfword selection depends on address bit 1 and word
 selection ignores the low two address bits. The load/store datapath is
 present, but end-to-end data-memory correctness is not established by the

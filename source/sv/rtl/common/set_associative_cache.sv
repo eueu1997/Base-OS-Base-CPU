@@ -10,7 +10,7 @@
 // - Address bits [4:2] select and enable one set.
 // - Input to each set is packed as {tag, data}.
 // - Output to CPU is only data payload (BLOCK_SIZE-1:0).
-// - Replace policy is intentionally not implemented in this step.
+// - Each set maintains its ways in most- to least-recently-used order.
 // -----------------------------------------------------------------------------
 module set_associative_cache #(
   parameter int NUM_SETS   = 8,
@@ -32,6 +32,7 @@ module set_associative_cache #(
   output logic                  RAM_read_req_o,
   input  logic [BLOCK_SIZE-1:0] RAM_data_i,
   input  logic                  RAM_read_ack_i,
+  input  logic                  RAM_read_error_i,
   // RAM write-back port
   output logic [31:0]           RAM_wr_addr_o,
   output logic                  RAM_wr_req_o,
@@ -59,6 +60,7 @@ module set_associative_cache #(
   logic [TAG_SIZE-1:0]                     sel_way3_tag_s;
   logic [BLOCK_SIZE-1:0]                   sel_way3_data_s;
   logic                                    wb_needed_s;
+  logic                                    refill_s;
     // FSM states: read, read miss, write, write miss, writeback.
   typedef  enum logic [2:0] {
     idle,
@@ -74,15 +76,14 @@ module set_associative_cache #(
   // For 8 sets this is exactly addr_i[4:2].
   assign set_idx_s = addr_i[4:2];
   assign tag_s     = addr_i[31:5];
-  assign data_i_s  = {tag_s, wdata_i};
+  assign refill_s = (fsm_state_s == read_miss) && RAM_read_ack_i && !RAM_read_error_i;
+  assign data_i_s  = {tag_s, refill_s ? RAM_data_i : wdata_i};
 
   genvar i;
   generate
     for (i = 0; i < NUM_SETS; i++) begin : g_cache_set
-      // Gate cache update: writeback state and writeback-needed both freeze the shift
-      // chain so that way3's pre-eviction data is intact when the RAM write fires.
-      assign set_en_s[i] = en_i && (set_idx_s == i[SET_IDX_W-1:0]) &&
-                           (fsm_state_s != writeback) && !wb_needed_s;
+      // Keep lookup active while freezing the victim during writeback.
+      assign set_en_s[i] = en_i && (set_idx_s == i[SET_IDX_W-1:0]);
 
       cache_set #(
         .NUM_SETS   (NUM_SETS),
@@ -93,12 +94,13 @@ module set_associative_cache #(
         .clk_i          (clk_i),
         .rst_n_i        (rst_ni),
         .en_i           (set_en_s[i]),
-        .we_i           (we_i),
+        .update_i       ((fsm_state_s != writeback) && !wb_needed_s),
+        .we_i           (we_i || refill_s),
         .data_i         (data_i_s),
         .data_o         (set_data_o_s[i]), // Registered
         .miss_o         (miss_s[i]),
         .hit_o          (hit_s[i]),
-        .refill_i       (1'b0),
+        .refill_i       (refill_s),
         .clear_dirty3_i (set_clear_dirty3_s[i]),
         .dirty3_o       (set_dirty3_s[i]),
         .way3_tag_o     (set_way3_tag_s[i]),
@@ -121,8 +123,7 @@ module set_associative_cache #(
   assign sel_dirty3_s    = set_dirty3_s[set_idx_s];
   assign sel_way3_tag_s  = set_way3_tag_s[set_idx_s];
   assign sel_way3_data_s = set_way3_data_s[set_idx_s];
-  // If the cache is enabled, the set selected by address has a dirty way3 and its tag does not match the current tag, a writeback is needed.
-  assign wb_needed_s     = en_i && sel_dirty3_s && (sel_way3_tag_s != tag_s);
+  assign wb_needed_s     = en_i && miss_o && sel_dirty3_s;
   // Select the correct data to return to the CPU based on the set index.
   // If there was a read miss, cache_wb is set to 1 after RAM read ack is received.
   assign rdata_o = (cache_wb_s) ? RAM_data_i : sel_data_o_s[BLOCK_SIZE-1:0];
@@ -203,9 +204,8 @@ module set_associative_cache #(
           end
         end
         read_miss: begin
-          // wait for RAM read ack before proceeding to write the data into the cache and return the read data to CPU
           if (RAM_read_ack_i) begin
-            fsm_state_s <= write; // TODO probabilmente questo è sbagliato. non bisogna andare in write, ma in uno stato che genera un write per la cache e mettere in or con il we_i
+            fsm_state_s <= write;
           end
         end
         write: begin

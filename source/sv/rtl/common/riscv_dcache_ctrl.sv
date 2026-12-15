@@ -29,12 +29,9 @@
 //   in-flight instruction until WB consumes the result. Because that
 //   freeze/unfreeze is registered, so the controller waits for the producer
 //   to withdraw a completed request before accepting another transaction.
-// - Known simplification: a line fetched to service a read miss is NOT
-//   written back into the cache array (no write-allocate-on-load-miss).
-//   The returned load value is always correct (taken directly from the
-//   AHB read), but repeated loads to that line will keep missing until a
-//   store touches it. Stores always populate/refresh the cache. This
-//   keeps the controller simpler; revisit if read-miss locality matters.
+// - Successful read misses allocate the requested word as a clean cache entry.
+//   Bus errors are not yet reported to the core, but failed reads are not
+//   allocated.
 // - stall_o must be held by the caller (WB stage) to freeze the whole
 //   pipeline (ID/EX output registers and, transitively, IF) for as long as
 //   an access is in flight, exactly like the existing load-use stall.
@@ -103,6 +100,7 @@ module riscv_dcache_ctrl #(
     .RAM_read_req_o (ram_rd_req),
     .RAM_data_i     (ahb_rdata_word),
     .RAM_read_ack_i (ram_rd_ack),
+    .RAM_read_error_i (ahb_if.ahb_hresp_i),
     .RAM_wr_addr_o  (ram_wr_addr),
     .RAM_wr_req_o   (ram_wr_req),
     .RAM_wr_data_o  (ram_wr_data),

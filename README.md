@@ -22,6 +22,9 @@ check and exits nonzero after the complete suite if any check fails. Failures
 are expected while the implementation gaps below remain open. The fixed
 simulation timeout can also expose lack of forward progress; this is a directed
 regression, not an ISA-compliance or tape-out certification suite.
+The script writes `Vriscv_system_tb.vcd` in the selected build directory and
+opens it with GTKWave, including when checks fail. GTKWave is required for
+automatic viewing; a failed test still returns a nonzero exit status.
 `prerequisites=0` means that the required instruction, register write, bus
 transaction or other prerequisite was not observed, so the check fails even
 when the displayed value happens to match.
@@ -30,6 +33,27 @@ widths, eviction and refill, cache replacement, bus-error propagation, and OOO
 forward progress and wrong-path effects. They do not establish trap or
 misalignment behavior, physical implementation readiness, or formal coverage;
 the current top exposes no architectural trap interface.
+
+## D-cache valid-bit test
+
+Run `bash source/sv/tb/run_cache_set_valid_tb.sh` to check cache-set valid bits
+after reset, writes, shifts, eviction and a clean refill. The script writes
+`cache_set_valid_tb.vcd` in its build directory and opens it with GTKWave,
+including when a check fails.
+
+## Memory subsystem test
+
+Run `bash source/sv/tb/run_riscv_memory_subsystem_tb.sh` to test the complete
+memory subsystem without a processor core. It checks cold and consecutive reads,
+read-miss allocation and the LRU policy, dirty-data preservation, bus
+error propagation and misaligned reads and stores. For misalignment, either an explicit error or
+the correct data is accepted. The policy checks express the tested expectations; read
+allocation and LRU are not required by the ISA. The script
+generates a VCD and opens GTKWave even when checks fail. `case_id` identifies
+each case in the waveform. The top-level `ram_word_<address>` signals are
+falling-edge snapshots of backing RAM at the addresses used by the tests;
+unallocated locations read as zero. They do not include dirty data that has
+not yet been written back from the D-cache.
 
 ## Tape-out readiness: open work
 
@@ -40,9 +64,9 @@ Status checked on the current RTL (no synthesis or timing run performed). The in
 Memory
 1. No synthesizable memory: `riscv_ram_sparse` is simulation-only (associative arrays, `$readmemh`, `initial`). Needs technology SRAM/ROM macros and a boot flow.
 2. Caches are flop arrays with 256-bit lines; geometry and SRAM macros must be chosen.
-3. `assign #1ns` in `cache_set.sv` is a non-synthesizable delay and must be removed.
+3. D-cache replacement and dirty writeback require broader verification.
 4. No address map or decoder (flat 4 GB space): no ROM/RAM split and no MMIO peripherals (UART, timer, GPIO).
-5. Non-standard reduced AHB (256-bit payload, line-size HSIZE): `HRESP` is ignored and there is no timeout. A standard AHB-Lite/AXI bridge and error handling are needed.
+5. Non-standard reduced AHB (256-bit payload, line-size HSIZE): `HRESP` is not propagated to the core and there is no timeout. A standard AHB-Lite/AXI bridge and complete error handling are needed.
 
 Core and ISA
 6. No privileged architecture: no CSRs, traps, interrupts, `ecall`/`ebreak`, `mret`, `fence`/`fence.i`. Illegal instructions only raise a flag.
@@ -59,7 +83,7 @@ Physical flow
 
 ### In-order specific
 
-13. D-cache correctness: refill into the way array is disabled (`.refill_i(1'b0)`), so read misses are not allocated; no per-way valid bits (zero tags can give false hits at low addresses, including the boot area); eviction always uses way 3 (no LRU); no I/D coherence and no `fence.i`, so self-modifying code is unsupported.
+13. D-cache correctness: successful read misses allocate the requested word as a clean entry; failed reads are not allocated. Ways are ordered from most to least recently used and dirty victims are written back before replacement. There is no I/D coherence and no `fence.i`, so self-modifying code is unsupported.
 14. The WB request-acceptance/cooldown handshake needs dedicated tests for back-to-back memory instructions and stalls.
 
 ### OOO specific (experimental)
@@ -74,7 +98,7 @@ Physical flow
 
 ### Suggested order of work
 
-1. Fix the D-cache (valid bits, refill, replacement policy) and remove `#1ns`.
+1. Complete D-cache replacement, writeback and bus-error verification.
 2. Define the address map; replace the RAM with SRAM macros and add the boot flow.
 3. Add minimal CSRs/traps, alignment checks and `fence`/`fence.i`.
 4. Run RV32I compliance and a coverage regression; migrate the UVM testbench.

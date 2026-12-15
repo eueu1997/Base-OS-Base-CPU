@@ -41,6 +41,14 @@ module riscv_system_tb #(
   bit cache_hit_data_addr;
   int checks = 0;
   int failures = 0;
+  string vcd_file;
+
+  initial begin
+    if ($value$plusargs("vcd=%s", vcd_file)) begin
+      $dumpfile(vcd_file);
+      $dumpvars(0, riscv_system_tb);
+    end
+  end
 
   riscv_top #(.USE_OOO(USE_OOO)) u_dut (
     .clk_i(clk), .rst_ni(rst_n), .en_i(1'b1),
@@ -114,7 +122,7 @@ module riscv_system_tb #(
           bus_error_seen = 1'b1;
         if (data_load_requests == 2)
           second_load_reads++;
-        if (data_load_requests >= 2 && data_writes > 0)
+        if (data_load_requests >= 1 && data_writes > 0)
           reload_reads++;
       end
       if (u_dut.d_cache_if.resp_valid && u_dut.d_cache_if.resp_ready) begin
@@ -429,7 +437,7 @@ module riscv_system_tb #(
     report("dirty eviction writeback", "five same-set SW; victim 0x400", 32'h123,
            ram_word(DATA_ADDR), issued[7] && (data_writes > 0));
     check_reg("reload evicted word", "LW x5 from 0x400 after eviction", 8, 5, 32'h123);
-    report("RAM refill observed", "read 0x400 after eviction", 32'd1,
+    report("RAM refill observed", "read 0x400 after writeback", 32'd1,
            {31'd0, (reload_reads > 0)}, issued[8] && (data_writes > 0));
 
     begin_case();
@@ -522,6 +530,8 @@ module riscv_system_tb #(
 
     $display("=== SUMMARY: USE_OOO=%0d checks=%0d passed=%0d failed=%0d ===",
              USE_OOO, checks, checks - failures, failures);
+    if (vcd_file != "")
+      $dumpflush;
     if (failures != 0)
       $fatal(1, "%0d system checks failed", failures);
     $finish;

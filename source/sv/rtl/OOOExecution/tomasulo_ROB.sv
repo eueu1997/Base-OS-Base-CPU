@@ -7,6 +7,10 @@
 //
 // Functionality
 // - Tracks issued instructions and commits completed results in order.
+// - Internal ROB storage and pointers
+// - It's capable of sampling results from multiple functional units simultaneously.
+// - It commit one instruction at a time
+
 // -----------------------------------------------------------------------------
 import riscv_instr_pkg::*;
 module tomasulo_ROB #
@@ -42,27 +46,26 @@ module tomasulo_ROB #
     input logic  [FUNC_UNIT_N -1 : 0][31:0]                              rvalue_i,
     input logic  [FUNC_UNIT_N -1 : 0]                                    ren_i
 
-    // Internal ROB storage and pointers
-    // It's capable of sampling results from multiple functional units simultaneously.
-    // It commit one instruction at a time
 
   );
     
-
+  // Register destination
   logic               [ROB_SIZE-1:0] [4:0]        dest_rob_s;
+  // Value associated with each ROB entry
   logic               [ROB_SIZE-1:0] [31:0]       value_rob_s;
+  // PC hook for jump instructions
   logic               [ROB_SIZE-1:0] [31:0]       pc_target_rob_s;
+  // Commit status for each ROB entry
   logic               [ROB_SIZE-1:0]              commit_rob_s;
+  // RAT write enable for each ROB entry: if 1 the istruction shall modify the register file upon commit
   logic               [ROB_SIZE-1:0]              rd_write_rob_s;
-
+  // Type of instruction for each ROB entry: register, control, memory ( redundant with latter)
   riscv_instr_class_t [ROB_SIZE-1:0]              instr_class_rob_s;
   // Branch taken status for each ROB entry: 1 if the branch was taken, 0 otherwise
   logic               [ROB_SIZE-1:0]              branch_rob_s;
   
   logic                      rob_full_s;
   logic                      redirect_commit_s;
-
-
   logic [$clog2(ROB_SIZE)-1 : 0] first_p_s, last_p_s;
 
   // The tail identifies the ROB entry allocated by the instruction currently
@@ -73,13 +76,8 @@ module tomasulo_ROB #
                              (instr_class_rob_s[first_p_s] == RISCV_INSTR_CLASS_CONTROL) &&
                              branch_rob_s[first_p_s];
   assign issue_ready_o = rst_i && !rob_full_s && !redirect_commit_s;
-  
-  always_comb begin
-    if (($clog2(ROB_SIZE)'(last_p_s + 1) == first_p_s))
-        rob_full_s = 1'b1;
-      else
-        rob_full_s = 1'b0;
-  end
+  assign rob_full_s = ($clog2(ROB_SIZE)'(last_p_s + 1) == first_p_s);
+
   // new entry from instruction fetch
   always_ff @(posedge clk_i or negedge rst_i)begin
 

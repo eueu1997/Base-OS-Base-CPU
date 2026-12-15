@@ -52,6 +52,8 @@ module riscv_wb_stage #(
 
   riscv_cache_if.core cache_if
 );
+  logic cache_req_accepted_q;
+  logic cache_req_cooldown_q;
 
   assign cache_if.req_addr     = mem_addr_i;
   assign cache_if.req_write    = mem_we_i;
@@ -59,11 +61,9 @@ module riscv_wb_stage #(
   assign cache_if.req_sign_ext = mem_sign_ext_i;
   assign cache_if.req_wdata    = mem_wdata_i;
   assign cache_if.resp_ready   = 1'b1;
-  assign mem_stall_o           = cache_if.stall;
-
-  logic cache_req_accepted_q;
-  logic cache_req_cooldown_q;
   assign cache_if.req_valid = mem_req_i && !cache_req_accepted_q && !cache_req_cooldown_q;
+  
+  assign mem_stall_o           = cache_if.stall;
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin

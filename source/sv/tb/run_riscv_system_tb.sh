@@ -17,9 +17,10 @@ if (( $# > 1 )); then
 fi
 
 BUILD_DIR="${BUILD_DIR:-$SCRIPT_DIR/build/verilator-riscv-system-${1:-io}}"
+VCD_FILE="$BUILD_DIR/Vriscv_system_tb.vcd"
 mkdir -p "$BUILD_DIR"
 
-verilator --binary --timing -j 2 -Wno-fatal \
+verilator --binary --timing -j 2 --trace -Wall -Wno-fatal \
   --top-module riscv_system_tb \
   -GUSE_OOO="$USE_OOO" \
   --Mdir "$BUILD_DIR" \
@@ -48,4 +49,23 @@ verilator --binary --timing -j 2 -Wno-fatal \
   "$RTL_DIR/InOrderExecution/riscv_wb_stage.sv" \
   "$RTL_DIR/OOOExecution/"*.sv
 
-"$BUILD_DIR/Vriscv_system_tb"
+sim_status=0
+"$BUILD_DIR/Vriscv_system_tb" "+vcd=$VCD_FILE" || sim_status=$?
+
+if [[ -f "$VCD_FILE" ]]; then
+  viewer_status=0
+  gtkwave "$VCD_FILE" || viewer_status=$?
+  if (( viewer_status != 0 )); then
+    echo "GTKWave could not open $VCD_FILE (exit $viewer_status)" >&2
+    if (( sim_status == 0 )); then
+      sim_status=$viewer_status
+    fi
+  fi
+else
+  echo "VCD file was not generated: $VCD_FILE" >&2
+  if (( sim_status == 0 )); then
+    sim_status=1
+  fi
+fi
+
+exit "$sim_status"

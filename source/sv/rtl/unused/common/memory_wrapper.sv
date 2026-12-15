@@ -80,6 +80,7 @@ module memory_wrapper #(
     .RAM_read_req_o(cache_ram_read_req_s),
     .RAM_data_i    (ram_cache_rdata_s),
     .RAM_read_ack_i(ram_cache_read_ack_s),
+    .RAM_read_error_i(1'b0),
     .RAM_wr_addr_o (cache_ram_waddr_s),
     .RAM_wr_req_o  (cache_ram_write_req_s),
     .RAM_wr_data_o (cache_ram_wdata_s),

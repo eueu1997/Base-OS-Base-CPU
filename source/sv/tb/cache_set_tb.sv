@@ -18,6 +18,7 @@ module cache_set_tb;
     .rst_n_i   (rst_n),
     .data_i    (data_i),
     .en_i      (en),
+    .update_i  (1'b1),
     .we_i      (we),
     .data_o    (data_o)
   );
