@@ -94,11 +94,11 @@
 // - FUs receive RS dispatch enables and return combinational completion flags.
 // - ALU/branch/jump/load results complete combinationally; stores update the
 //   behavioral memory on the clock edge.
-// - Taken branches and jumps drive the IF redirect interface. This model has
-//   no speculative recovery for younger instructions already in flight.
+// - Taken branches and jumps drive the IF redirect interface. Recovery does
+//   not yet discard results from younger instructions already dispatched.
 // - Loads and stores use the shared data-cache request/response interface.
 // - Issue is accepted only when valid_i && !hold_i && issue_ready_o.
-// - Tomasulo still lacks speculative flush support.
+// - Tomasulo flushes the ROB, RAT and reservation stations on redirect.
 // -----------------------------------------------------------------------------
 module riscv_id_ex_stage (
   input  logic        clk_i,
@@ -153,6 +153,8 @@ module riscv_id_ex_stage (
   logic memory_fu_busy;
   logic memory_load_pending;
   logic [4:0] memory_load_rd;
+  logic rss_fu_s;
+
   riscv_instr_fields_t decoded_alu_i [FU_ADD:FU_COMPARE];
   riscv_instr_fields_t decoded_add_r;
   riscv_instr_fields_t decoded_add_u;

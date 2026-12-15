@@ -29,7 +29,8 @@ module tomasulo_rs_test_case #(
   assign issue_ready = !full_rs;
 
   tomasulo_RS_top #(.ROB_SIZE(16), .FUNC_UNIT_N(4), .RS_SIZE(DEPTH)) dut (
-    .clk_i(clk), .rst_ni(rst_n),
+    .clk_i(clk), .rst_ni(rst_n), .rst_rs_i(1'b0),
+    .rob_head_i('0), .rob_head_valid_i(1'b0),
     .register_value1_i(value1), .register_value2_i(value2),
     .register1_avail_i(avail1), .register2_avail_i(avail2),
     .rob_value1_s(tag1), .rob_value2_s(tag2),

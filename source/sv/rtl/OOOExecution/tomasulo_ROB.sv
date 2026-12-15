@@ -33,6 +33,8 @@ module tomasulo_ROB #
     // Position in ROB of issued instruction
     output logic [$clog2(ROB_SIZE)-1 : 0] rob_pos_o,
     output logic                          issue_ready_o,
+    output logic [$clog2(ROB_SIZE)-1 : 0] head_pos_o,
+    output logic                          head_valid_o,
     // Data to commit from ROB to RF
     output logic [4:0]                    rdest_commit_o,
     output logic [31:0]                   rvalue_commit_o,
@@ -41,6 +43,8 @@ module tomasulo_ROB #
     output logic                          ren_commit_o,
     output logic                          rd_write_commit_o,
     output riscv_instr_class_t            instr_class_o,
+    output logic                          rst_rat_o,
+    output logic                          rst_rs_o,
     // Tuples {ROB destination,value} from all the FU
     input logic  [FUNC_UNIT_N -1 : 0][$clog2(ROB_SIZE) -1 : 0]           rdest_i,
     input logic  [FUNC_UNIT_N -1 : 0][31:0]                              rvalue_i,
@@ -75,6 +79,11 @@ module tomasulo_ROB #
   assign redirect_commit_s = commit_rob_s[first_p_s] &&
                              (instr_class_rob_s[first_p_s] == RISCV_INSTR_CLASS_CONTROL) &&
                              branch_rob_s[first_p_s];
+  // Block dispatch and clear speculative state on the same edge as the ROB.
+  assign rst_rat_o = rst_i && redirect_commit_s;
+  assign rst_rs_o = rst_i && redirect_commit_s;
+  assign head_pos_o = first_p_s;
+  assign head_valid_o = rst_i && (first_p_s != last_p_s) && !redirect_commit_s;
   assign issue_ready_o = rst_i && !rob_full_s && !redirect_commit_s;
   assign rob_full_s = ($clog2(ROB_SIZE)'(last_p_s + 1) == first_p_s);
 
@@ -92,7 +101,7 @@ module tomasulo_ROB #
       instr_class_rob_s <= '0;
     end else begin
       if (redirect_commit_s) begin
-        // Branch is taken, reset the ROB pointer to start 
+        // Branch is taken, reset the ROB pointer to start and set reset signal to RAT and RSs
         dest_rob_s <= '0;
         value_rob_s <= '0;
         pc_target_rob_s <= '0;

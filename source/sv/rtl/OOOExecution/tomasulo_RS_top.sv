@@ -7,7 +7,8 @@
 module tomasulo_RS_top # (
   parameter int ROB_SIZE = 8,
   parameter int FUNC_UNIT_N = 8,
-  parameter int RS_SIZE = 8
+  parameter int RS_SIZE = 8,
+  parameter bit ORDERED_BY_ROB = 1'b0
 )(
   input logic                        clk_i,
   input logic                        rst_ni,
@@ -29,7 +30,9 @@ module tomasulo_RS_top # (
   input logic [31:0]                                     rvalue_commit_i,
   input logic [$clog2(ROB_SIZE)-1:0]                     rob_pos_commit_i,
   input logic                                            ren_commit_i,
-
+  input logic                                            rst_rs_i,
+  input logic [$clog2(ROB_SIZE)-1:0]                    rob_head_i,
+  input logic                                            rob_head_valid_i,
   output logic                                           full_rs_o,
   output logic                                           empty_rs_o,
 
@@ -75,7 +78,9 @@ module tomasulo_RS_top # (
   always_comb begin
     rs_enable_exe_s = '0;
     for (int slot_index = 0; slot_index < RS_SIZE; slot_index++) begin
-      if (slot_ready_exe_s[slot_index] && fu_en_i) begin
+      if (slot_ready_exe_s[slot_index] && fu_en_i &&
+          (!ORDERED_BY_ROB ||
+           (rob_head_valid_i && (rd_s[slot_index] == rob_head_i)))) begin
         rs_enable_exe_s[slot_index] = 1'b1;
         break;
       end
@@ -111,6 +116,7 @@ module tomasulo_RS_top # (
         ) u_tomasulo_RS (
           .clk_i(clk_i),
           .rst_ni(rst_ni),
+          .rst_rs_i(rst_rs_i),
           // slot available for loading
           .issue_ready_o(slot_ready_s[rs_index]),
           // Signals from RAT

@@ -72,6 +72,12 @@ module tomasulo_issue_tb;
 
   initial begin
     reset_dut();
+    rst_n = 1'b0;
+    #1;
+    if (dut.rst_rs_s !== 1'b0 || dut.rst_rat_s !== 1'b0)
+      $fatal(1, "Flush outputs were not inactive during reset");
+    tick();
+    rst_n = 1'b1;
     instr = encode_b(13'sd8, 0, 0, `RISCV_FUNCT3_BEQ, `RISCV_OPCODE_BRANCH);
     tick();
     instr = encode_j(21'sd8, 1, `RISCV_OPCODE_JAL);
@@ -206,6 +212,32 @@ module tomasulo_issue_tb;
     tick();
     if (issue_ready || dut.rf_i.rat_en_s[5])
       $fatal(1, "Issue was allowed during the redirect cycle");
+
+    reset_dut();
+    issue(encode_i(12'd1, 0, `RISCV_FUNCT3_ADD_SUB, 7, `RISCV_OPCODE_OP_IMM));
+    fu_ready[0] = 1'b1;
+    result_dest[0] = 0;
+    result_value[0] = 32'h1234_5678;
+    result_valid[0] = 1'b1;
+    issue(encode_b(13'sd8, 0, 0, `RISCV_FUNCT3_BEQ, `RISCV_OPCODE_BRANCH));
+    result_valid = '0;
+    fu_ready[5] = 1'b1;
+    branch_taken = 1'b1;
+    result_dest[5] = 1;
+    result_value[5] = 32'h8;
+    result_valid[5] = 1'b1;
+    issue(encode_s(12'sd0, 0, 0, `RISCV_FUNCT3_SW, `RISCV_OPCODE_STORE));
+    result_valid = '0;
+    fu_ready[7] = 1'b1;
+    #1;
+    if (!dut.rst_rs_s || !dut.rst_rat_s || issue_ready || fu_en[7] ||
+        !dut.gen_rs[7].rs_i.gen_rs[0].u_tomasulo_RS.busy_s ||
+        !dut.rf_i.we_commit_i)
+      $fatal(1, "Redirect did not block a queued store alongside an older commit");
+    tick();
+    if (dut.rf_i.rf_q[7] !== 32'h1234_5678 || dut.rf_i.rat_en_s !== '0 ||
+        dut.gen_rs[7].rs_i.gen_rs[0].u_tomasulo_RS.busy_s)
+      $fatal(1, "Flush lost an older commit or failed to clear RAT/RS");
 
     reset_dut();
     issue(encode_i(12'd1, 0, `RISCV_FUNCT3_ADD_SUB, 5, `RISCV_OPCODE_OP_IMM));

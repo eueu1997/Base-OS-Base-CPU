@@ -640,9 +640,8 @@ is present in this core.
 The OOO tree contains a Tomasulo-style datapath for exploring instruction
 queues, register renaming and result collection. Its integration is
 incomplete and it is not the architectural baseline. In particular,
-unqualified register-field decoding, missing coordinated back-pressure, an
-incomplete retirement path, and lack of speculative branch
-recovery prevent treating it as a complete out-of-order processor.
+speculative recovery and precise exceptions are incomplete, so it must not
+be treated as a complete out-of-order processor.
 
 \subsection{Datapath overview}
 
@@ -675,7 +674,7 @@ recovery prevent treating it as a complete out-of-order processor.
   \draw[feedback] (fu.south) -- node[right,font=\scriptsize]{load/store execution} (memory.north);
   \draw[feedback] (fu.south) -- ++(0,-0.75) -| (bus.east);
   \draw[feedback] (bus.north) -- ++(0,0.45) -| node[pos=0.74,above,font=\scriptsize]{operand wake-up} (rs.south);
-  \draw[control] (fu.north) -- ++(0,0.62) -| node[pos=0.76,above,font=\scriptsize]{branch/jump redirect; recovery absent} (fetch.north);
+  \draw[control] (fu.north) -- ++(0,0.62) -| node[pos=0.76,above,font=\scriptsize]{branch/jump redirect; partial recovery} (fetch.north);
 \end{tikzpicture}
 \caption{Experimental Tomasulo-style structure present in the OOO RTL.
 The functional-unit result paths and queue-control limitations are not
@@ -712,13 +711,12 @@ hidden by the conceptual arrangement.}
   \item[\sourcepath{OOOExecution/tomasulo_RS_top.sv}] and
   \sourcepath{OOOExecution/tomasulo_RS.sv}
   Implement per-class operand queues, tag-based wake-up, ready selection
-  and dispatch to the associated execution unit.
+  and dispatch to the associated execution unit. The memory queue selects
+  only an entry matching the valid ROB head.
 
   \item[\sourcepath{OOOExecution/tomasulo_ROB.sv}]
-  Collects tagged functional-unit results and attempts in-order retirement.
-  The present allocation/retirement control is incomplete: allocation is
-  not coordinated with reservation-station acceptance, and the full
-  condition is not released by a working retirement/free-entry mechanism.
+  Collects tagged functional-unit results and retires completed entries in
+  order. Allocation is coordinated with reservation-station acceptance.
 
   \item[Functional units]
   \sourcepath{OOOExecution/riscv_fu_branch.sv},
@@ -733,30 +731,24 @@ hidden by the conceptual arrangement.}
 \subsection{Important limitations}
 
 \begin{itemize}
-  \item The decode path does not use a valid/ready allocation handshake to
-  coordinate the ROB, RAT and reservation stations. A full station may
-  reject an instruction, but upstream issue is not stopped or retried as a
-  single transaction.
-  \item Source and destination register fields are read and renamed
-  unconditionally; instruction-specific operand and destination usage is
-  not fully qualified.
-  \item Functional-unit acceptance is assumed when a reservation station
-  dispatches. There is no general FU back-pressure protocol.
-  \item Branch and jump results can drive the fetch redirect, but younger
-  instructions already in flight are not squashed or recovered through
-  ROB-ordered speculation.
-  \item Stores access the data cache at execution rather than retirement.
-  This does not provide precise rollback or architectural memory ordering.
-  \item The ROB commit outputs are not integrated into a complete top-level
-  architectural retirement interface. In the self-checking stage test, a
-  load returns the expected data through the cache interface but its result
-  is not yet retired into the architectural register file.
+  \item A taken control instruction at the ROB head flushes the ROB, RAT and
+  reservation stations. Results from already-dispatched younger instructions
+  can still arrive after the flush, so speculative recovery is incomplete.
+  \item Loads and stores are dispatched only at the ROB head and the memory
+  FU waits for the cache response before completing. This conservative policy
+  preserves their program order and prevents dispatch behind an unresolved
+  older branch, but limits memory-level parallelism.
+  \item A store updates the cache after reaching the head, before retirement;
+  it cannot be rolled back after an error or reset. Precise exceptions and
+  complete memory-error handling are not implemented.
+  \item The ROB commit outputs are not a complete top-level architectural
+  retirement interface.
 \end{itemize}
 
 These are functional completeness constraints, not optional performance
 trade-offs. The OOO RTL should be treated as an experimental implementation
-until issue, retirement, redirect recovery, memory ordering and
-comprehensive self-checking end-to-end verification are complete.
+until precise retirement, redirect recovery and comprehensive self-checking
+end-to-end verification are complete.
 
 \section{Memory subsystem and address map}
 \label{sec:memory}
@@ -992,8 +984,8 @@ Tomasulo and integration components. The in-order configuration of
 results, and the instruction cache, OOO memory-unit handshake, Tomasulo
 decode/functional-unit and in-order decoder tests pass. Both
 \bits{USE\_OOO} configurations elaborate under Verilator lint. The OOO
-stage self-check still fails on load retirement (Section~\ref{sec:ooo}),
-and the UVM testbench \sourcepath{source/sv/tb/unused/riscv_uvm_tb.sv} still uses
+stage self-check covers load retirement, while the UVM testbench
+\sourcepath{source/sv/tb/unused/riscv_uvm_tb.sv} still uses
 the former scalar AHB core interface and has not been migrated. Test
 existence is not equivalent to a complete end-to-end ISA compliance result.
 The parameterized \sourcepath{source/sv/tb/riscv_system_tb.sv} runs directed
@@ -1018,10 +1010,8 @@ stronger compliance claim:
   \item Negative tests for illegal instructions, misalignment and HRESP.
   \item A synthesizable memory implementation and a defined ROM/RAM/
   peripheral map before ASIC integration.
-  \item For OOO: coordinated issue/back-pressure, correct rename and
-  destination qualification, ROB allocation/reclamation, precise
-  retirement, branch recovery, ordered stores and self-checking integration
-  tests.
+  \item For OOO: precise retirement, complete branch recovery and broader
+  self-checking integration and memory-ordering tests.
 \end{itemize}
 
 No measured frequency, area, power or implementation-flow result is

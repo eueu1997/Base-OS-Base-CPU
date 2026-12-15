@@ -10,6 +10,8 @@ module tomasulo_RS # (
 )(
   input logic                        clk_i,
   input logic                        rst_ni,
+  // Reset signal for RS after missprediction of branch
+  input logic                        rst_rs_i,
   input logic [31:0]                 register_value1_i,
   input logic [31:0]                 register_value2_i,
   input logic                        register1_avail_i,
@@ -121,7 +123,18 @@ module tomasulo_RS # (
       instr_s <= '0;
       pc_s <= '0;
     end else begin
-      if (load_s) begin
+      if (rst_rs_i) begin
+        busy_s <= 1'b0;
+        destination_s <= '0;
+        vj_s <= '0;
+        vk_s <= '0;
+        vj_avail_s <= 1'b0;
+        vk_avail_s <= 1'b0;
+        qj_s <= '0;
+        qk_s <= '0;
+        instr_s <= '0;
+        pc_s <= '0;
+      end else if (load_s) begin
         vj_s <= vj_next_s;
         vk_s <= vk_next_s;
         vj_avail_s <= vj_avail_next_s;

@@ -47,6 +47,8 @@ module tomasulo_top # (
   import riscv_instr_pkg::*;
 
   logic [$clog2(ROB_SIZE)-1 : 0]  rob_pos_issued_inst_s;
+  logic [$clog2(ROB_SIZE)-1 : 0]  rob_head_s;
+  logic                           rob_head_valid_s;
   logic [4:0]                     rdest_commit_s;
   logic [31:0]                    rvalue_commit_s;
   logic [31:0]                    pc_target_commit_s;
@@ -71,6 +73,7 @@ module tomasulo_top # (
 
   logic [FUNC_UNIT_N-1:0] instr_load_s;
   logic [FUNC_UNIT_N-1:0] instr_select_s;
+  logic [FUNC_UNIT_N-1:0] fu_en_s;
   logic rob_issue_ready_s;
   logic issue_fire_s;
   logic decode_illegal_s;
@@ -86,6 +89,8 @@ module tomasulo_top # (
   logic [4:0] rs1_s;
   logic [4:0] rs2_s;
   riscv_instr_fields_t decoded_r_s;
+  logic rst_rat_s;
+  logic rst_rs_s;
 
   assign commit_valid_o = ren_commit_s;
   assign commit_rd_o = rdest_commit_s;
@@ -121,6 +126,8 @@ module tomasulo_top # (
     .jump_target_i(jump_target_i),
     .rob_pos_o(rob_pos_issued_inst_s),
     .issue_ready_o(rob_issue_ready_s),
+    .head_pos_o(rob_head_s),
+    .head_valid_o(rob_head_valid_s),
     .rdest_commit_o(rdest_commit_s),
     .rvalue_commit_o(rvalue_commit_s),
     .pc_target_commit_o(pc_target_commit_s),
@@ -128,6 +135,8 @@ module tomasulo_top # (
     .ren_commit_o(ren_commit_s),
     .rd_write_commit_o(rd_write_commit_s),
     .instr_class_o(instr_class_commit_s),
+    .rst_rat_o(rst_rat_s),
+    .rst_rs_o(rst_rs_s),
     .rdest_i(result_dest_i),
     .rvalue_i(result_value_i),
     .ren_i(result_en_i)
@@ -153,6 +162,7 @@ module tomasulo_top # (
   .value_commit_i(rvalue_commit_s),
   .rob_inst_commit_i(rob_pos_commit_s),
   .we_commit_i(rd_write_commit_s),
+  .rst_rat_i(rst_rat_s),
   .rsource1_value_o(rsource1_value_s),
   .rsource2_value_o(rsource2_value_s),
   .rsource1_rob_o(rsource1_rob_s),
@@ -169,7 +179,8 @@ generate
     tomasulo_RS_top #(
       .ROB_SIZE(ROB_SIZE),
       .FUNC_UNIT_N(FUNC_UNIT_N),
-      .RS_SIZE(RS_SIZE)
+      .RS_SIZE(RS_SIZE),
+      .ORDERED_BY_ROB(rs_index == RS_MEMORY)
     ) rs_i (
     .clk_i(clk_i),
     .rst_ni(rst_i),
@@ -193,18 +204,22 @@ generate
     .rvalue_commit_i(rvalue_commit_s),
     .rob_pos_commit_i(rob_pos_commit_s),
     .ren_commit_i(rd_write_commit_s),
+    .rst_rs_i(rst_rs_s),
+    .rob_head_i(rob_head_s),
+    .rob_head_valid_i(rob_head_valid_s),
     .full_rs_o(full_rs_s),
     .empty_rs_o(),
-    .fu_en_i(fu_ready_i[rs_index]),
+    .fu_en_i(fu_ready_i[rs_index] && !rst_rs_s),
 
-    .fu_exe_en_o(fu_en_o[rs_index]),
+    .fu_exe_en_o(fu_en_s[rs_index]),
     .rs1_o(source_value1_to_fu_o[rs_index]),
     .rs2_o(source_value2_to_fu_o[rs_index]),
     .rd_o(destination_o[rs_index])
     );
   end
 endgenerate
-
+  // Suppress dispatch throughout the redirect-commit cycle.
+  assign fu_en_o = !rst_rs_s ? fu_en_s : '0;
   assign issue_ready_o = rob_issue_ready_s && !pc_redirect_valid_o &&
                          (decode_illegal_s || (|(instr_select_s & rs_accept_o)));
   assign illegal_instr_o = issue_valid_i && decode_illegal_s;

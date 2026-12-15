@@ -14,6 +14,7 @@ module tomasulo_RF #(
 (
   input logic                   clk_i,
   input logic                   rst_ni,
+  input logic                   rst_rat_i,  // Reset signal for RAT after missprediction of branch
   input logic [4:0]             rsource1_issue_i,  // Register source 1 during issue phase
   input logic [4:0]             rsource2_issue_i,  // Register source 2 during issue phase
   input logic [4:0]             rdest_issue_i,     // Register destination to be saved in RAT with rob_inst
@@ -88,19 +89,24 @@ module tomasulo_RF #(
       rat_q <= '{default: '0};
       rat_en_s <= '0;
     end else begin
-      if (we_issue_i) begin
-        rat_q[rdest_issue_i] <= rob_inst_issue_i;
-        rat_en_s[rdest_issue_i] <= 1'b1;
-      end
       if (we_commit_i) begin
-        if (rdest_commit_i != 5'd0) begin
+        if (rdest_commit_i != 5'd0)
           rf_q[rdest_commit_i] <= value_commit_i;
-          if ((rat_q[rdest_commit_i] == rob_inst_commit_i) &&
-              !(we_issue_i && (rdest_issue_i == rdest_commit_i)))
-            rat_en_s[rdest_commit_i] <= 1'b0;
-        end else begin
+        else
           rf_q[rdest_commit_i] <= '0;
+      end
+      if (rst_rat_i) begin
+        rat_q <= '{default: '0};
+        rat_en_s <= '0;
+      end else begin
+        if (we_issue_i) begin
+          rat_q[rdest_issue_i] <= rob_inst_issue_i;
+          rat_en_s[rdest_issue_i] <= 1'b1;
         end
+        if (we_commit_i && (rdest_commit_i != 5'd0) &&
+            (rat_q[rdest_commit_i] == rob_inst_commit_i) &&
+            !(we_issue_i && (rdest_issue_i == rdest_commit_i)))
+          rat_en_s[rdest_commit_i] <= 1'b0;
       end
     end
   end

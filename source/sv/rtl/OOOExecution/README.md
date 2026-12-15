@@ -23,7 +23,10 @@ The instruction order is fixed: branch/jump targets do not alter stimulus.
   tag, issues the access on the shared `riscv_cache_if` data interface
   (`d_cache_if`), waits for cache acceptance and response, and completes with
   the latched ROB tag. Loads and stores support byte, halfword, and word
-  widths, little-endian ordering, and signed/unsigned load extension.
+  widths, little-endian ordering, and signed/unsigned load extension. A
+  memory instruction dispatches only when its ROB tag matches the valid head.
+  The memory FU handles one request at a time; the next memory operation must
+  wait until the previous operation completes and retires.
 - ALU, branch and jump results are combinational and retain the dispatched
   ROB tag. Enables are reset-gated in ID/EX, and FU consumption assumes
   single-cycle completion for those units.
@@ -32,11 +35,15 @@ Inspect `u_dut.fu_*`, `u_dut.branch_taken`, `u_dut.branch_target`,
 `u_dut.jump_target`, `u_dut.mem_*`, and `u_dut.u_tomasulo` in the waveform.
 Taken branches and JAL/JALR operations drive the PC redirect outputs at ROB
 retirement, consumed by the IF stage. The OOO implementation still lacks
-complete speculative recovery for younger in-flight instructions. Loads
+complete speculative recovery for younger in-flight instructions: at a
+taken redirect, ROB, RAT and reservation stations are cleared and dispatch
+is blocked, but late FU results are not identified or discarded. Loads
 and stores go through the common data cache (selected by `riscv_top` with
 `USE_OOO=1`) and return through the FU result bus, not the external WB
 inputs. Stores access the cache at execution, so this model does not provide
-precise memory ordering or rollback.
+general rollback or precise exceptions. The ROB-head restriction prevents
+younger memory operations from passing older instructions or issuing behind
+an unresolved older branch, at the cost of memory-level parallelism.
 
 ## Existing Integration Limitations
 
@@ -62,9 +69,10 @@ This test is an observation stimulus, not evidence that all 50 instructions
 are accepted or committed. The multi-entry RS is implemented, but the
 surrounding issue and retirement path still has limitations:
 
-- The ROB records branch and jump outcomes, but complete speculative recovery
-  and wrong-path flushing are not implemented.
-- Stores access the cache before retirement and cannot be rolled back.
+- Redirect flushes ROB, RAT and reservation stations, but results from
+  previously dispatched operations can still arrive after the flush.
+- Stores access the cache after reaching the ROB head but before retirement;
+  they cannot be rolled back if an error or reset occurs afterward.
 - Illegal instructions are reported but do not yet cause a trap.
 
 ## Reservation Station
@@ -86,17 +94,21 @@ surrounding issue and retirement path still has limitations:
   as well as for already-occupied entries.
 - Newly allocated entries also capture matching broadcasts on the allocation
   edge, avoiding a missed result during insertion.
-- `slot_ready_o` marks occupied entries with both operands present. Arbitration
-  selects the lowest-index ready entry from registered state. A result captured
-  on edge N can therefore cause dispatch on edge N+1, not edge N.
-- `rs_ready_o` is registered dispatch-valid, with aligned operands, instruction,
-  PC and ROB tag. At most one entry dispatches per cycle. Consecutive dispatches
-  may keep valid high across cycles; each cycle is a distinct instruction.
-- Dispatch frees its entry on the same edge and that entry is eligible for
-  simultaneous replacement. `issue_ready_o` includes this capacity lookahead.
-- FU acceptance is assumed whenever dispatch-valid is high; there is no FU
-  ready/stall handshake. Lowest-index priority is not an age-based policy.
-- Reset clears all occupied/ready flags and output registers.
+- Each occupied entry with both operands present is eligible for arbitration.
+  Non-memory banks select the lowest-index ready entry. The memory bank instead
+  selects the ready entry whose tag matches the valid ROB head, regardless of
+  its slot index. A result captured on edge N can cause dispatch after edge N.
+- The selected entry drives combinational dispatch-valid, operands,
+  instruction, PC and ROB tag. At most one entry per bank dispatches per cycle.
+- A dispatched entry is freed on the accepting edge; allocation uses the
+  currently free entries and does not look ahead to reuse it on that edge.
+- Dispatch is gated by FU readiness. The memory FU deasserts readiness while
+  a cache request or response is outstanding.
+- Reset or redirect flush clears the entries.
+
+`tomasulo_memory_order_tb` checks dependencies, slot selection, redirects and
+ROB wraparound. `run_tomasulo_memory_order_tb.sh` generates a VCD and opens it
+with GTKWave.
 
 The independent self-checking `tomasulo_rs_tb` covers depths 1, 3 and 4,
 parallel wakeup, invalid lanes, arbitration, overflow rejection, same-edge
